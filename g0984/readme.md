@@ -94,6 +94,23 @@ was run clean and with a 10-second delay before takeoff:
 The final 42-second setting leaves 16.98 seconds on the clean run and 8.30
 seconds on the delayed run while keeping a repeatable win.
 
+## Final-clear check
+
+Level 2 records one final result only when all requirements pass together:
+every survivor group is complete and the rescued count is 4/4, the helicopter
+returns to the base after a safe marked-pad touchdown, and the 42-second
+deadline has not expired. A safe contact elsewhere is not a win. An unsafe
+contact still blocks pickup with its specific touchdown reason; a timed-out
+run records `TIME EXPIRED`.
+
+For the near-win test, the route rescued A and B (3/4), then made a safe base
+landing. The game stayed playable and showed `OBJECTIVE INCOMPLETE` with
+`RESCUE 1 MORE SURVIVOR`; it did not record a result. Continuing to C, rescuing
+the last survivor, and returning to base produced one `MISSION COMPLETE`
+result at 32.00 seconds. Further update frames did not add or replace a result.
+Retry cleared that result and restored Level 2's opening briefing, 0/4 count,
+base position, deck positions, warning phase, and 0:42 countdown.
+
 The full winning routes and timeout case were replayed against the actual game
 keyboard handlers and 60 Hz update function in Node. Landing-failure cases set
 the approach position and velocity in the test harness, then exercised the
