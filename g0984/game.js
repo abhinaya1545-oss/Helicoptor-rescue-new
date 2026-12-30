@@ -146,6 +146,7 @@
   let activePad = pads[0];
   let waypointIndex = 1;
   let firstHintActive = false;
+  let missionResult = null;
   let message = "Click Start Rescue when ready";
   let previousTime = 0;
   let lastFrameTime = 0;
@@ -278,17 +279,31 @@
     };
   }
 
+  function recordMissionResult(result) {
+    if (missionResult) return false;
+    missionResult = result;
+    state = result.state;
+    clearHeldInputs();
+    missionStatus.textContent = result.status;
+    briefingTitle.textContent = result.title;
+    briefingCopy.textContent = result.detail;
+    message = result.message;
+    startButton.textContent = result.outcome === "win" ? "Fly again" : "Try again";
+    resetButton.textContent = "Retry mission";
+    nextButton.hidden = result.outcome !== "win" || currentLevelNumber !== 1;
+    return true;
+  }
+
   function timeExpired() {
     missionElapsed = currentLevel.constraints.countdownSeconds;
-    state = "time-expired";
-    clearHeldInputs();
-    missionStatus.textContent = "TIME EXPIRED";
-    briefingTitle.textContent = "Rescue window closed";
-    briefingCopy.textContent = `The ${currentLevel.constraints.countdownSeconds}-second response window ended before everyone returned. Retry Level 2 and keep the drifting decks in view.`;
-    message = "TIME EXPIRED · RETRY THE RESCUE";
-    startButton.textContent = "Try again";
-    resetButton.textContent = "Retry mission";
-    nextButton.hidden = true;
+    recordMissionResult({
+      outcome: "failure",
+      state: "time-expired",
+      status: "TIME EXPIRED",
+      title: "Rescue window closed",
+      detail: `The ${currentLevel.constraints.countdownSeconds}-second response window ended before everyone returned. Retry Level 2 and keep the drifting decks in view.`,
+      message: "TIME EXPIRED · RETRY THE RESCUE"
+    });
   }
 
   function startMission() {
@@ -343,6 +358,7 @@
     rescued = 0;
     missionElapsed = 0;
     extractionProgress = 0;
+    missionResult = null;
     activePad = pads[0];
     waypointIndex = 1;
     firstHintActive = false;
@@ -395,20 +411,38 @@
   }
 
   function crash() {
-    state = "crashed";
     helicopter.grounded = false;
     helicopter.vx = 0;
     helicopter.vy = 0;
-    missionStatus.textContent = "AIRCRAFT DOWN";
-    briefingTitle.textContent = "Hard landing";
-    briefingCopy.textContent = "The aircraft needs a restart. Keep your horizontal drift down and touch down softly on a marked pad.";
-    message = "HARD LANDING · RESTART THE MISSION";
-    startButton.textContent = "Try again";
-    resetButton.textContent = "Retry mission";
+    recordMissionResult({
+      outcome: "failure",
+      state: "crashed",
+      status: "AIRCRAFT DOWN",
+      title: "Hard landing",
+      detail: "The aircraft needs a restart. Keep your horizontal drift down and touch down softly on a marked pad.",
+      message: "HARD LANDING · RESTART THE MISSION"
+    });
     createBurst(helicopter.x, helicopter.y, "#ffbd73", 24);
   }
 
-  function land(pad) {
+  function finalVictoryCheck(pad, safeTouchdown) {
+    if (!safeTouchdown) return { passed: false, reason: "SAFE TOUCHDOWN REQUIRED" };
+    if (pad.type !== "base") return { passed: false, reason: "RETURN TO BASE" };
+    if (rescued !== totalSurvivors() || !allSurvivorsRescued()) {
+      const missing = Math.max(0, totalSurvivors() - rescued);
+      const reason = missing > 0
+        ? `RESCUE ${missing} MORE SURVIVOR${missing === 1 ? "" : "S"}`
+        : "SURVIVOR COMPLETION NOT VERIFIED";
+      return { passed: false, reason };
+    }
+    if (currentLevel.constraints &&
+      missionElapsed >= currentLevel.constraints.countdownSeconds - 1e-6) {
+      return { passed: false, reason: "COUNTDOWN EXPIRED" };
+    }
+    return { passed: true, reason: "" };
+  }
+
+  function land(pad, safeTouchdown) {
     helicopter.grounded = true;
     helicopter.y = groundAt(helicopter.x) - HELI_BOTTOM_OFFSET;
     helicopter.vx = 0;
@@ -430,21 +464,24 @@
       briefingCopy.textContent = "Keep the helicopter settled and hold E to bring everyone aboard. Lift off with ↑ when ready.";
     } else {
       state = "landed";
-      missionStatus.textContent = pad.type === "base" && allSurvivorsRescued() ? "MISSION COMPLETE" : "ON THE GROUND";
-      if (pad.type === "base" && allSurvivorsRescued()) {
-        state = "complete";
+      const victory = finalVictoryCheck(pad, safeTouchdown);
+      missionStatus.textContent = pad.type === "base" && victory.passed ? "MISSION COMPLETE" : "ON THE GROUND";
+      if (pad.type === "base" && victory.passed) {
         helicopter.state = "completed";
         landingObjects[padIndex].state = "completed";
-        message = "ALL SURVIVORS HOME · MISSION COMPLETE";
-        briefingTitle.textContent = "Everyone is safe";
-        briefingCopy.textContent = "Rescue complete. You brought every survivor back to the coastal response base.";
-        startButton.textContent = "Fly again";
-        resetButton.textContent = "Retry mission";
-        nextButton.hidden = currentLevelNumber !== 1;
+        recordMissionResult({
+          outcome: "win",
+          state: "complete",
+          status: "MISSION COMPLETE",
+          title: "Everyone is safe",
+          detail: "Rescue complete. You brought every survivor back to the coastal response base.",
+          message: "ALL SURVIVORS HOME · MISSION COMPLETE"
+        });
       } else if (pad.type === "base") {
-        message = `BASE SECURE · ${totalSurvivors() - rescued} SURVIVOR${totalSurvivors() - rescued === 1 ? "" : "S"} STILL OUT THERE`;
-        briefingTitle.textContent = "Base landing";
-        briefingCopy.textContent = "The rescue is not finished yet. Lift off and check the remaining rescue bays.";
+        missionStatus.textContent = "OBJECTIVE INCOMPLETE";
+        message = `MISSION INCOMPLETE · ${victory.reason}`;
+        briefingTitle.textContent = "Not quite yet";
+        briefingCopy.textContent = `${victory.reason}. Lift off and complete the remaining objective before returning to base.`;
       } else {
         message = pad.type === "training-floor" ? "SAFE FLOOR LANDING · APPROACH A MARKED RESCUE PAD" : "PAD SECURE · LIFT OFF WHEN READY";
         briefingTitle.textContent = pad.type === "training-floor" ? "Practice landing" : "Rescue pad secure";
@@ -555,9 +592,9 @@
       const platformSpeed = padIndex < 0 ? 0 : padVelocities[padIndex];
       const failure = touchdownFailure(pad, helicopter.vx - platformSpeed, helicopter.vy);
       if (!failure) {
-        land(pad);
+        land(pad, true);
       } else if (TRAINING_MODE) {
-        land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 });
+        land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 }, false);
         message = `PICKUP BLOCKED · ${failure}`;
         briefingTitle.textContent = "Try another approach";
         briefingCopy.textContent = `Land on a marked rescue pad under ${MAX_LANDING_HORIZONTAL_SPEED} horizontal and ${MAX_LANDING_VERTICAL_SPEED} vertical speed.`;
@@ -566,7 +603,7 @@
       }
     } else if (newBottom > ground + 8) {
       if (TRAINING_MODE) {
-        land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 });
+        land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 }, false);
       } else {
         crash();
       }
