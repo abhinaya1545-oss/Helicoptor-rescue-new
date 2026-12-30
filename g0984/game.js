@@ -59,8 +59,8 @@
   ]);
   const landingObjects = pads.map((pad, index) => makeInteractiveObject(
     `landing-${pad.name.toLowerCase().replace(" ", "-")}`,
-    { x: pad.x, y: groundAt(pad.x) - 16 },
-    { type: "rectangle", width: PAD_WIDTH, height: 80 },
+    { x: pad.x, y: groundAt(pad.x) },
+    { type: "rectangle", width: PAD_WIDTH, height: 24 },
     index === 1 ? "selected" : "idle",
     0
   ));
@@ -169,11 +169,16 @@
 
   function setWaypoint(index) {
     waypointIndex = index;
+    const activeIndex = state === "landed" ? pads.indexOf(activePad) : -1;
     landingObjects.forEach((object, objectIndex) => {
-      if (object.state !== "completed") object.state = objectIndex === index ? "selected" : "idle";
+      if (object.state !== "completed") {
+        object.state = objectIndex === index || objectIndex === activeIndex ? "selected" : "idle";
+      }
     });
     survivorObjects.forEach((object, objectIndex) => {
-      if (object.remaining > 0) object.state = objectIndex === index ? "selected" : "idle";
+      if (object.remaining > 0) {
+        object.state = objectIndex === index || objectIndex === activeIndex ? "selected" : "idle";
+      }
     });
   }
 
@@ -194,10 +199,22 @@
     startButton.textContent = "Start rescue";
   }
 
-  function nearestPad(x) {
-    const index = landingObjects.findIndex((object) =>
-      Math.abs(x - object.position.x) <= object.shape.width / 2
-    );
+  function spriteBounds(object) {
+    return {
+      left: object.position.x - object.shape.width / 2,
+      right: object.position.x + object.shape.width / 2,
+      top: object.position.y - object.shape.height / 2,
+      bottom: object.position.y + object.shape.height / 2
+    };
+  }
+
+  function padAtTouchdown() {
+    const vehicle = spriteBounds(helicopter);
+    const index = landingObjects.findIndex((object) => {
+      const pad = spriteBounds(object);
+      return vehicle.left >= pad.left && vehicle.right <= pad.right &&
+        vehicle.bottom >= pad.top && vehicle.bottom <= pad.bottom;
+    });
     return index < 0 ? null : pads[index];
   }
 
@@ -281,13 +298,14 @@
   }
 
   function extract(dt) {
-    if (state !== "landed" || activePad.type !== "rescue" || !heldActions.has("extract")) {
+    if (state !== "landed" || !heldActions.has("extract")) {
       extractionProgress = Math.max(0, extractionProgress - dt * 0.45);
       return;
     }
     const padIndex = pads.indexOf(activePad);
+    if (padIndex < 0 || activePad.type !== "rescue") return;
     const survivorObject = survivorObjects[padIndex];
-    if (survivorObject.remaining <= 0) return;
+    if (survivorObject.state !== "selected" || survivorObject.remaining <= 0) return;
     extractionProgress += dt;
     if (extractionProgress >= 1.15) {
       extractionProgress = 0;
@@ -357,7 +375,7 @@
     const newBottom = helicopter.y + HELI_BOTTOM_OFFSET;
     const ground = groundAt(helicopter.x);
     if (newBottom >= ground && oldBottom <= ground + Math.max(0, helicopter.vy * dt) + 1) {
-      const pad = nearestPad(helicopter.x);
+      const pad = padAtTouchdown();
       const failure = touchdownFailure(pad, helicopter.vx, helicopter.vy);
       if (!failure) {
         land(pad);
@@ -489,7 +507,7 @@
     const survivorObject = survivorObjects[index];
     const padX = landingObject.position.x;
     const survivorX = survivorObject.position.x;
-    const y = landingObject.position.y + 16;
+    const y = landingObject.position.y;
     const survivorY = survivorObject.position.y;
     const isBase = pad.type === "base";
     const hasSurvivors = survivorObject.remaining > 0;
@@ -669,7 +687,7 @@
     ctx.fillText("LEVEL 1 · TOUCHDOWN", WIDTH - 208, y + 18);
     ctx.fillStyle = "#f0d98f";
     ctx.textAlign = "right";
-    ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED} · V < ${MAX_LANDING_VERTICAL_SPEED}`, WIDTH - 39, y + 37);
+    ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED}px/s · V < ${MAX_LANDING_VERTICAL_SPEED}px/s`, WIDTH - 39, y + 37);
     ctx.strokeStyle = "rgba(222, 237, 220, 0.24)";
     ctx.lineWidth = 2;
     ctx.beginPath();
