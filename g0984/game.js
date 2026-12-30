@@ -73,7 +73,7 @@
     message = "Click Start Rescue when ready";
     missionStatus.textContent = "AWAITING PILOT";
     briefingTitle.textContent = "Pilot briefing";
-    briefingCopy.textContent = "Land gently on a marked island. Hold E to bring survivors aboard, then return to the red base pad.";
+    briefingCopy.textContent = "Click a pad to set a waypoint. Land gently on an island, hold E to extract survivors, then return to the red base pad.";
     startButton.textContent = "Start rescue";
   }
 
@@ -181,7 +181,7 @@
         missionStatus.textContent = "AIRBORNE";
         message = "IN FLIGHT · APPROACH THE NEXT PAD SLOWLY";
         briefingTitle.textContent = "Rescue in progress";
-        briefingCopy.textContent = "Steer with ← and →, adjust height with ↑ and ↓. Approach each pad slowly before landing.";
+        briefingCopy.textContent = "Click a pad to set a waypoint. Steer with ← and →, adjust height with ↑ and ↓. Approach slowly before landing.";
         startButton.textContent = "Restart mission";
       }
       return;
