@@ -8,6 +8,7 @@
   const missionStatus = document.getElementById("mission-status");
   const briefingTitle = document.getElementById("briefing-title");
   const briefingCopy = document.getElementById("briefing-copy");
+  const pointerButtons = Array.from(document.querySelectorAll("[data-action]"));
 
   if (!ctx) {
     throw new Error("Highwater could not initialize its 2D canvas.");
@@ -19,6 +20,8 @@
   const HELI_BOTTOM_OFFSET = 15;
   const GRAVITY = 250;
   const PAD_WIDTH = 96;
+  const MAX_LANDING_HORIZONTAL_SPEED = 82;
+  const MAX_LANDING_VERTICAL_SPEED = 75;
   const TRAINING_MODE = true;
 
   function makeInteractiveObject(id, position, shape, state, remaining) {
@@ -45,7 +48,15 @@
     { x: 858, name: "RESCUE C", type: "rescue", people: 1 }
   ];
 
-  const keys = new Set();
+  const heldActions = new Set();
+  const actionSources = new Map();
+  const KEY_ACTIONS = new Map([
+    ["arrowleft", "left"], ["a", "left"],
+    ["arrowright", "right"], ["d", "right"],
+    ["arrowup", "lift"], ["w", "lift"],
+    ["arrowdown", "descend"], ["s", "descend"],
+    ["e", "extract"]
+  ]);
   const landingObjects = pads.map((pad, index) => makeInteractiveObject(
     `landing-${pad.name.toLowerCase().replace(" ", "-")}`,
     { x: pad.x, y: groundAt(pad.x) - 16 },
@@ -98,6 +109,36 @@
   let windPhase = 0;
   let particles = [];
 
+  function setAction(action, source, pressed) {
+    let sources = actionSources.get(action);
+    if (!sources) {
+      sources = new Set();
+      actionSources.set(action, sources);
+    }
+    if (pressed) {
+      sources.add(source);
+    } else {
+      sources.delete(source);
+    }
+    if (sources.size > 0) {
+      heldActions.add(action);
+    } else {
+      heldActions.delete(action);
+      actionSources.delete(action);
+    }
+    pointerButtons.forEach((button) => {
+      if (button.dataset.action === action) {
+        button.setAttribute("aria-pressed", String(heldActions.has(action)));
+      }
+    });
+  }
+
+  function clearHeldInputs() {
+    heldActions.clear();
+    actionSources.clear();
+    pointerButtons.forEach((button) => button.setAttribute("aria-pressed", "false"));
+  }
+
   function groundAt(x) {
     return 432;
   }
@@ -138,7 +179,7 @@
 
   function resetMission() {
     restoreInteractiveObjects();
-    keys.clear();
+    clearHeldInputs();
     state = "briefing";
     rescued = 0;
     extractionProgress = 0;
@@ -158,6 +199,12 @@
       Math.abs(x - object.position.x) <= object.shape.width / 2 - 5
     );
     return index < 0 ? null : pads[index];
+  }
+
+  function isSafeTouchdown(pad, horizontalSpeed, verticalSpeed) {
+    return pad !== null &&
+      Math.abs(horizontalSpeed) < MAX_LANDING_HORIZONTAL_SPEED &&
+      Math.abs(verticalSpeed) < MAX_LANDING_VERTICAL_SPEED;
   }
 
   function containsPoint(object, point) {
@@ -233,7 +280,7 @@
   }
 
   function extract(dt) {
-    if (state !== "landed" || activePad.type !== "rescue" || !keys.has("e")) {
+    if (state !== "landed" || activePad.type !== "rescue" || !heldActions.has("extract")) {
       extractionProgress = Math.max(0, extractionProgress - dt * 0.45);
       return;
     }
@@ -269,7 +316,7 @@
     if (state !== "flying" && state !== "landed") return;
 
     if (helicopter.grounded) {
-      if (keys.has("arrowup") || keys.has("w")) {
+      if (heldActions.has("lift")) {
         helicopter.grounded = false;
         helicopter.vy = -118;
         helicopter.vx *= 0.5;
@@ -285,10 +332,10 @@
       return;
     }
 
-    const thrust = keys.has("arrowup") || keys.has("w");
-    const descend = keys.has("arrowdown") || keys.has("s");
-    const left = keys.has("arrowleft") || keys.has("a");
-    const right = keys.has("arrowright") || keys.has("d");
+    const thrust = heldActions.has("lift");
+    const descend = heldActions.has("descend");
+    const left = heldActions.has("left");
+    const right = heldActions.has("right");
     const wind = 0;
 
     helicopter.vx += ((right ? 195 : 0) - (left ? 195 : 0) + wind) * dt;
@@ -310,7 +357,7 @@
     const ground = groundAt(helicopter.x);
     if (newBottom >= ground && oldBottom <= ground + Math.max(0, helicopter.vy * dt) + 1) {
       const pad = nearestPad(helicopter.x);
-      if (pad && Math.abs(helicopter.vx) < 82 && Math.abs(helicopter.vy) < 75) {
+      if (isSafeTouchdown(pad, helicopter.vx, helicopter.vy)) {
         land(pad);
       } else if (TRAINING_MODE) {
         land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 });
@@ -724,6 +771,20 @@
 
   resetButton.addEventListener("click", resetMission);
 
+  pointerButtons.forEach((button) => {
+    const action = button.dataset.action;
+    const sourceFor = (event) => `pointer:${event.pointerId}`;
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
+      setAction(action, sourceFor(event), true);
+    });
+    const releasePointer = (event) => setAction(action, sourceFor(event), false);
+    button.addEventListener("pointerup", releasePointer);
+    button.addEventListener("pointercancel", releasePointer);
+    button.addEventListener("lostpointercapture", releasePointer);
+  });
+
   canvas.addEventListener("pointerup", (event) => {
     const point = canvasPoint(event);
     const survivorIndex = survivorObjects.findIndex((object) => containsPoint(object, point));
@@ -744,18 +805,21 @@
       resetMission();
       return;
     }
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+    const action = KEY_ACTIONS.get(key);
+    if (action) {
       event.preventDefault();
+      setAction(action, `key:${key}`, true);
     }
-    keys.add(key);
     if (state === "briefing" && (key === " " || key === "enter")) startMission();
   });
 
   window.addEventListener("keyup", (event) => {
-    keys.delete(event.key.toLowerCase());
+    const key = event.key.toLowerCase();
+    const action = KEY_ACTIONS.get(key);
+    if (action) setAction(action, `key:${key}`, false);
   });
 
-  window.addEventListener("blur", () => keys.clear());
+  window.addEventListener("blur", clearHeldInputs);
 
   draw();
   window.requestAnimationFrame(frame);
