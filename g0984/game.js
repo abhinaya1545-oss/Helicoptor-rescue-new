@@ -38,6 +38,7 @@
   const HEIGHT = 540;
   const HELI_HALF_WIDTH = 23;
   const HELI_BOTTOM_OFFSET = 15;
+  const POINTER_HIT_EPSILON = 1e-6;
   const GRAVITY = 250;
   const PAD_WIDTH = 96;
   const MAX_LANDING_HORIZONTAL_SPEED = 82;
@@ -602,11 +603,11 @@
   function containsPoint(object, point) {
     const { x, y } = object.position;
     if (object.shape.type === "rectangle") {
-      return Math.abs(point.x - x) <= object.shape.width / 2 &&
-        Math.abs(point.y - y) <= object.shape.height / 2;
+      return Math.abs(point.x - x) <= object.shape.width / 2 + POINTER_HIT_EPSILON &&
+        Math.abs(point.y - y) <= object.shape.height / 2 + POINTER_HIT_EPSILON;
     }
     if (object.shape.type === "circle") {
-      return Math.hypot(point.x - x, point.y - y) <= object.shape.radius;
+      return Math.hypot(point.x - x, point.y - y) <= object.shape.radius + POINTER_HIT_EPSILON;
     }
     return false;
   }
