@@ -146,3 +146,17 @@ completion message. The audible mock verified the Level 2 gust warning,
 accepted-action, blocked-touchdown, and completion patterns (2, 2, 2, and 3
 tones), then confirmed mute stopped the nine scheduled tones. It also checked
 audio stayed uninitialized before the first user click.
+
+## Level transitions and replay
+
+Start rescue begins the Level 1 tutorial. Its complete result reveals Next
+level, which starts a clean Level 2 with its timer and moving decks reset.
+Level 2 success or timeout reveals Play again; it returns to the Level 1
+briefing with the tutorial setup restored. Retry mission and `R` reset the
+current level, while Retry stage immediately starts that level over from its
+opening state. Both levels keep the same landing-and-extraction objective.
+
+The transition harness checked Level 1 start and win, Next level, Level 2 win
+and timeout, current-stage retry, and Play again back to the tutorial. Three
+additional full transition cycles left exactly one registered
+`requestAnimationFrame` loop.

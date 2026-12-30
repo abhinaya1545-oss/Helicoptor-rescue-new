@@ -397,6 +397,17 @@ canvas {
   background: rgba(66, 106, 75, 0.96);
 }
 
+.button-again {
+  border-color: rgba(173, 202, 177, 0.34);
+  background: rgba(35, 67, 63, 0.88);
+  color: #c3e4c4;
+}
+
+.button-again:hover {
+  border-color: rgba(196, 231, 189, 0.64);
+  background: rgba(48, 86, 73, 0.96);
+}
+
 .controls {
   gap: 12px;
   border-top: 1px solid rgba(159, 188, 171, 0.12);

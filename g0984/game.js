@@ -6,6 +6,7 @@
   const startButton = document.getElementById("start-button");
   const resetButton = document.getElementById("reset-button");
   const nextButton = document.getElementById("next-button");
+  const playAgainButton = document.getElementById("play-again-button");
   const soundToggle = document.getElementById("sound-toggle");
   const cueReadout = document.getElementById("cue-readout");
   const missionStatus = document.getElementById("mission-status");
@@ -475,9 +476,12 @@
     } else {
       playCue("warning", result.status, result.message);
     }
-    startButton.textContent = result.outcome === "win" ? "Fly again" : "Try again";
+    startButton.textContent = currentLevelNumber === 2
+      ? "Retry stage"
+      : result.outcome === "win" ? "Fly again" : "Try again";
     resetButton.textContent = "Retry mission";
     nextButton.hidden = result.outcome !== "win" || currentLevelNumber !== 1;
+    playAgainButton.hidden = currentLevelNumber !== 2;
     return true;
   }
 
@@ -565,6 +569,7 @@
     startButton.textContent = "Start rescue";
     resetButton.textContent = "Reset mission";
     nextButton.hidden = true;
+    playAgainButton.hidden = true;
     announceCue("MISSION RESET", "Ready for a new rescue");
   }
 
@@ -1339,6 +1344,12 @@
     if (currentLevelNumber !== 1 || state !== "complete") return;
     setLevelConfiguration(2);
     startMission();
+  });
+  playAgainButton.addEventListener("click", () => {
+    unlockAudioFromInput();
+    if (currentLevelNumber !== 2 || !missionResult) return;
+    setLevelConfiguration(1);
+    resetMission();
   });
 
   pointerButtons.forEach((button) => {
