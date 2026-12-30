@@ -196,15 +196,16 @@
 
   function nearestPad(x) {
     const index = landingObjects.findIndex((object) =>
-      Math.abs(x - object.position.x) <= object.shape.width / 2 - 5
+      Math.abs(x - object.position.x) <= object.shape.width / 2
     );
     return index < 0 ? null : pads[index];
   }
 
-  function isSafeTouchdown(pad, horizontalSpeed, verticalSpeed) {
-    return pad !== null &&
-      Math.abs(horizontalSpeed) < MAX_LANDING_HORIZONTAL_SPEED &&
-      Math.abs(verticalSpeed) < MAX_LANDING_VERTICAL_SPEED;
+  function touchdownFailure(pad, horizontalSpeed, verticalSpeed) {
+    if (pad === null) return "OUTSIDE MARKED PAD";
+    if (Math.abs(horizontalSpeed) >= MAX_LANDING_HORIZONTAL_SPEED) return "HORIZONTAL SPEED";
+    if (Math.abs(verticalSpeed) >= MAX_LANDING_VERTICAL_SPEED) return "DESCENT SPEED";
+    return "";
   }
 
   function containsPoint(object, point) {
@@ -357,11 +358,14 @@
     const ground = groundAt(helicopter.x);
     if (newBottom >= ground && oldBottom <= ground + Math.max(0, helicopter.vy * dt) + 1) {
       const pad = nearestPad(helicopter.x);
-      if (isSafeTouchdown(pad, helicopter.vx, helicopter.vy)) {
+      const failure = touchdownFailure(pad, helicopter.vx, helicopter.vy);
+      if (!failure) {
         land(pad);
       } else if (TRAINING_MODE) {
         land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 });
-        message = "SAFE FLOOR LANDING · APPROACH A MARKED RESCUE PAD";
+        message = `PICKUP BLOCKED · ${failure}`;
+        briefingTitle.textContent = "Try another approach";
+        briefingCopy.textContent = `Land on a marked rescue pad under ${MAX_LANDING_HORIZONTAL_SPEED} horizontal and ${MAX_LANDING_VERTICAL_SPEED} vertical speed.`;
       } else {
         crash();
       }
@@ -661,15 +665,16 @@
     ctx.fill();
     ctx.fillStyle = "#b5caba";
     ctx.font = "9px Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("LEVEL 1 · TOUCHDOWN", WIDTH - 208, y + 18);
+    ctx.fillStyle = "#f0d98f";
     ctx.textAlign = "right";
-    ctx.fillText("TRAINING AIR", WIDTH - 208, y + 18);
-    ctx.fillStyle = "#9edbb0";
-    ctx.fillText("CALM · 0%", WIDTH - 39, y + 18);
+    ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED} · V < ${MAX_LANDING_VERTICAL_SPEED}`, WIDTH - 39, y + 37);
     ctx.strokeStyle = "rgba(222, 237, 220, 0.24)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(WIDTH - 208, y + 31);
-    ctx.lineTo(WIDTH - 42, y + 31);
+    ctx.moveTo(WIDTH - 208, y + 25);
+    ctx.lineTo(WIDTH - 42, y + 25);
     ctx.stroke();
     ctx.textAlign = "left";
   }
