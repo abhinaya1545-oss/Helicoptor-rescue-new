@@ -696,7 +696,7 @@
     const elapsedLabel = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
     ctx.fillStyle = "#a2b9a9";
     ctx.font = "9px Consolas, monospace";
-    ctx.fillText("TIME", x + 13, y + 62);
+    ctx.fillText("ELAPSED", x + 13, y + 62);
     ctx.fillStyle = "#dce9d7";
     ctx.font = "bold 11px Consolas, monospace";
     ctx.fillText(elapsedLabel, x + 59, y + 62);
