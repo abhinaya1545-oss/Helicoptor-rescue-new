@@ -13,7 +13,7 @@
   }
 
   const WIDTH = 960;
-  const HEIGHT = 600;
+  const HEIGHT = 540;
   const HELI_HALF_WIDTH = 23;
   const HELI_BOTTOM_OFFSET = 15;
   const GRAVITY = 250;
@@ -32,6 +32,7 @@
   let rescued = 0;
   let extractionProgress = 0;
   let activePad = pads[0];
+  let waypointIndex = 1;
   let message = "Click Start Rescue when ready";
   let previousTime = 0;
   let lastFrameTime = 0;
@@ -40,9 +41,9 @@
 
   function groundAt(x) {
     for (const pad of pads) {
-      if (Math.abs(x - pad.x) <= PAD_WIDTH / 2) return 500;
+      if (Math.abs(x - pad.x) <= PAD_WIDTH / 2) return 432;
     }
-    return 500 + 34 * Math.sin(x * 0.0082 + 0.6) + 18 * Math.sin(x * 0.0205 + 1.7);
+    return 432 + 34 * Math.sin(x * 0.0082 + 0.6) + 18 * Math.sin(x * 0.0205 + 1.7);
   }
 
   function startMission() {
@@ -67,6 +68,7 @@
     for (let i = 0; i < pads.length; i += 1) survivors[i] = pads[i].people;
     extractionProgress = 0;
     activePad = pads[0];
+    waypointIndex = 1;
     particles = [];
     message = "Click Start Rescue when ready";
     missionStatus.textContent = "AWAITING PILOT";
@@ -264,7 +266,7 @@
   }
 
   function drawLandscape() {
-    const sky = ctx.createLinearGradient(0, 0, 0, 500);
+    const sky = ctx.createLinearGradient(0, 0, 0, 432);
     sky.addColorStop(0, "#83b5c2");
     sky.addColorStop(0.6, "#b9d4c8");
     sky.addColorStop(1, "#e1ddba");
@@ -295,8 +297,8 @@
     ctx.lineTo(748, 352);
     ctx.lineTo(876, 200);
     ctx.lineTo(960, 310);
-    ctx.lineTo(960, 500);
-    ctx.lineTo(0, 500);
+    ctx.lineTo(960, 432);
+    ctx.lineTo(0, 432);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = "#9db4a0";
@@ -310,18 +312,18 @@
     ctx.lineTo(810, 395);
     ctx.lineTo(929, 273);
     ctx.lineTo(960, 309);
-    ctx.lineTo(960, 500);
-    ctx.lineTo(0, 500);
+    ctx.lineTo(960, 432);
+    ctx.lineTo(0, 432);
     ctx.closePath();
     ctx.fill();
 
-    const water = ctx.createLinearGradient(0, 390, 0, 510);
+    const water = ctx.createLinearGradient(0, 350, 0, 440);
     water.addColorStop(0, "#719d92");
     water.addColorStop(1, "#457e80");
     ctx.fillStyle = water;
-    ctx.fillRect(0, 397, WIDTH, 112);
-    for (let i = 0; i < 13; i += 1) {
-      const y = 411 + i * 7;
+    ctx.fillRect(0, 350, WIDTH, 90);
+    for (let i = 0; i < 11; i += 1) {
+      const y = 360 + i * 6;
       ctx.beginPath();
       ctx.moveTo((i * 73 + windPhase * 18) % 120, y);
       ctx.bezierCurveTo(240, y - 3, 570, y + 3, 960, y - 2);
@@ -343,7 +345,7 @@
     ctx.fill();
 
     ctx.fillStyle = "rgba(218, 210, 156, 0.42)";
-    ctx.fillRect(0, 500, WIDTH, 1);
+    ctx.fillRect(0, 432, WIDTH, 1);
     drawTrees();
   }
 
@@ -375,6 +377,18 @@
     const y = groundAt(pad.x);
     const isBase = pad.type === "base";
     const hasSurvivors = survivors[index] > 0;
+    if (waypointIndex === index) {
+      ctx.strokeStyle = "rgba(248, 241, 190, 0.88)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(pad.x, y - 40, 15 + Math.sin(windPhase * 2) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#f6edb8";
+      ctx.font = "bold 7px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("WAYPOINT", pad.x, y - 61);
+      ctx.textAlign = "left";
+    }
     ctx.fillStyle = isBase ? "rgba(220, 115, 95, 0.3)" : "rgba(239, 226, 164, 0.22)";
     ctx.fillRect(pad.x - PAD_WIDTH / 2, y - 5, PAD_WIDTH, 10);
     ctx.strokeStyle = isBase ? "#e78b73" : "#e6d98d";
@@ -548,7 +562,7 @@
     const x = (WIDTH - width) / 2;
     ctx.fillStyle = "rgba(12, 34, 39, 0.8)";
     ctx.beginPath();
-    ctx.roundRect(x, 544, width, 34, 8);
+    ctx.roundRect(x, 490, width, 32, 8);
     ctx.fill();
     ctx.strokeStyle = "rgba(214, 230, 202, 0.18)";
     ctx.lineWidth = 1;
@@ -556,7 +570,7 @@
     ctx.fillStyle = state === "crashed" ? "#ffd0a1" : state === "complete" ? "#c9efbc" : "#dce9d7";
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(message.toUpperCase(), WIDTH / 2, 565);
+    ctx.fillText(message.toUpperCase(), WIDTH / 2, 510);
     ctx.textAlign = "left";
 
     if (state === "landed" && activePad.type === "rescue" && survivors[pads.indexOf(activePad)] > 0) {
@@ -589,6 +603,17 @@
     drawMissionMessage();
   }
 
+  function canvasPoint(event) {
+    const bounds = canvas.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      throw new Error("Highwater cannot map pointer input from an empty canvas.");
+    }
+    return {
+      x: Math.max(0, Math.min(WIDTH, (event.clientX - bounds.left) * WIDTH / bounds.width)),
+      y: Math.max(0, Math.min(HEIGHT, (event.clientY - bounds.top) * HEIGHT / bounds.height))
+    };
+  }
+
   function frame(time) {
     const dt = lastFrameTime ? Math.min((time - lastFrameTime) / 1000, 0.035) : 0;
     lastFrameTime = time;
@@ -604,6 +629,18 @@
       return;
     }
     startMission();
+  });
+
+  canvas.addEventListener("pointerup", (event) => {
+    const point = canvasPoint(event);
+    const index = pads.findIndex((pad) =>
+      Math.abs(point.x - pad.x) <= PAD_WIDTH / 2 &&
+      Math.abs(point.y - groundAt(pad.x)) <= 48
+    );
+    if (index < 0) return;
+    waypointIndex = index;
+    const pad = pads[index];
+    message = `WAYPOINT SET · ${pad.name}`;
   });
 
   window.addEventListener("keydown", (event) => {
