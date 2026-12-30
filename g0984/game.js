@@ -5,7 +5,9 @@
   const ctx = canvas.getContext("2d");
   const startButton = document.getElementById("start-button");
   const resetButton = document.getElementById("reset-button");
+  const nextButton = document.getElementById("next-button");
   const missionStatus = document.getElementById("mission-status");
+  const levelKicker = document.getElementById("level-kicker");
   const briefingTitle = document.getElementById("briefing-title");
   const briefingCopy = document.getElementById("briefing-copy");
   const pointerButtons = Array.from(document.querySelectorAll("[data-action]"));
@@ -23,6 +25,41 @@
   const MAX_LANDING_HORIZONTAL_SPEED = 82;
   const MAX_LANDING_VERTICAL_SPEED = 75;
   const TRAINING_MODE = true;
+  const LEVEL_CONFIGS = {
+    1: {
+      title: "LEVEL 1 · UNTIMED RESCUE",
+      kicker: "LEVEL 1 · UNTIMED RESCUE TRAINING",
+      timeLimit: null,
+      showFirstHint: true,
+      briefing: "Untimed rescue: land gently at each marked bay, hold E to extract all 4 survivors, then return to the red base.",
+      pads: [
+        { x: 92, name: "BASE", type: "base", people: 0 },
+        { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
+        { x: 604, name: "RESCUE B", type: "rescue", people: 2 },
+        { x: 858, name: "RESCUE C", type: "rescue", people: 1 }
+      ],
+      tracks: null
+    },
+    2: {
+      title: "LEVEL 2 · DRIFTING DECKS",
+      kicker: "LEVEL 2 · TIMED MOVING DECKS",
+      timeLimit: 60,
+      showFirstHint: false,
+      briefing: "Rescue all four survivors from the shifting decks and return to base before the 60-second countdown expires.",
+      pads: [
+        { x: 92, name: "BASE", type: "base", people: 0 },
+        { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
+        { x: 604, name: "RESCUE B", type: "rescue", people: 2 },
+        { x: 858, name: "RESCUE C", type: "rescue", people: 1 }
+      ],
+      tracks: [
+        null,
+        { amplitude: 38, speed: 1.05, phase: 0 },
+        { amplitude: 46, speed: 0.82, phase: 2.1 },
+        { amplitude: 34, speed: 1.18, phase: 4.2 }
+      ]
+    }
+  };
 
   function makeInteractiveObject(id, position, shape, state, remaining) {
     const resetValue = {
@@ -41,12 +78,9 @@
     };
   }
 
-  const pads = [
-    { x: 92, name: "BASE", type: "base", people: 0 },
-    { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
-    { x: 604, name: "RESCUE B", type: "rescue", people: 2 },
-    { x: 858, name: "RESCUE C", type: "rescue", people: 1 }
-  ];
+  let currentLevelNumber = 1;
+  let currentLevel = LEVEL_CONFIGS[currentLevelNumber];
+  const pads = currentLevel.pads.map((pad) => ({ ...pad }));
 
   const heldActions = new Set();
   const actionSources = new Map();
@@ -109,6 +143,7 @@
   let lastFrameTime = 0;
   let windPhase = 0;
   let particles = [];
+  let levelClock = 0;
 
   function setAction(action, source, pressed) {
     let sources = actionSources.get(action);
@@ -144,16 +179,96 @@
     return 432;
   }
 
+  function setLevelConfiguration(levelNumber) {
+    const level = LEVEL_CONFIGS[levelNumber];
+    if (!level) throw new Error(`Unknown rescue level: ${levelNumber}`);
+    currentLevelNumber = levelNumber;
+    currentLevel = level;
+    levelKicker.textContent = currentLevel.kicker;
+
+    level.pads.forEach((definition, index) => {
+      const pad = pads[index];
+      Object.assign(pad, definition);
+      const landing = landingObjects[index];
+      const survivors = survivorObjects[index];
+      const landingState = index === 1 ? "selected" : "idle";
+      const survivorState = definition.people === 0 ? "completed" : index === 1 ? "selected" : "idle";
+      const landingPosition = { x: definition.x, y: groundAt(definition.x) };
+      const survivorPosition = { x: definition.x, y: groundAt(definition.x) - 18 };
+
+      landing.resetValue = {
+        position: landingPosition,
+        shape: { ...landing.shape },
+        state: landingState,
+        remaining: 0
+      };
+      survivors.resetValue = {
+        position: survivorPosition,
+        shape: { ...survivors.shape },
+        state: survivorState,
+        remaining: definition.people
+      };
+    });
+
+    const base = level.pads[0];
+    const helicopterPosition = { x: base.x, y: groundAt(base.x) - HELI_BOTTOM_OFFSET };
+    helicopter.resetValue = {
+      position: helicopterPosition,
+      shape: { ...helicopter.shape },
+      state: "idle",
+      remaining: 0,
+      motion: { vx: 0, vy: 0, grounded: true, rotor: 0 }
+    };
+  }
+
+  function updateStageGeometry(dt) {
+    if (!currentLevel.tracks) return;
+    if (dt > 0) levelClock += dt;
+    currentLevel.tracks.forEach((track, index) => {
+      if (!track) return;
+      const pad = pads[index];
+      const landing = landingObjects[index];
+      const previousX = landing.position.x;
+      const x = currentLevel.pads[index].x + Math.sin(levelClock * track.speed + track.phase) * track.amplitude;
+      const deltaX = x - previousX;
+      pad.x = x;
+      landing.position.x = x;
+      survivorObjects[index].position.x = x;
+      if (dt > 0 && state === "landed" && activePad === pad) {
+        helicopter.x += deltaX;
+      }
+    });
+  }
+
+  function formatClock(seconds) {
+    const rounded = Math.max(0, Math.ceil(seconds));
+    return `${String(Math.floor(rounded / 60)).padStart(2, "0")}:${String(rounded % 60).padStart(2, "0")}`;
+  }
+
+  function timeExpired() {
+    state = "time-expired";
+    clearHeldInputs();
+    missionStatus.textContent = "TIME EXPIRED";
+    briefingTitle.textContent = "Rescue window closed";
+    briefingCopy.textContent = "The 60-second response window ended before everyone returned. Retry Level 2 and keep the drifting decks in view.";
+    message = "TIME EXPIRED · RETRY THE RESCUE";
+    startButton.textContent = "Try again";
+    resetButton.textContent = "Retry mission";
+    nextButton.hidden = true;
+  }
+
   function startMission() {
     resetMission();
     state = "flying";
     helicopter.grounded = true;
     helicopter.state = "selected";
-    firstHintActive = true;
+    firstHintActive = currentLevel.showFirstHint;
     message = "Lift off · land gently beside the marked survivors";
     missionStatus.textContent = "AIRBORNE";
     briefingTitle.textContent = "Rescue in progress";
-    briefingCopy.textContent = `Untimed objective: extract all ${totalSurvivors()} survivors, then land safely at the red base. R or Reset mission starts fresh.`;
+    briefingCopy.textContent = currentLevelNumber === 1
+      ? `Untimed objective: extract all ${totalSurvivors()} survivors, then land safely at the red base. R or Reset mission starts fresh.`
+      : currentLevel.briefing;
     startButton.textContent = "Restart mission";
   }
 
@@ -184,7 +299,10 @@
   }
 
   function resetMission() {
+    levelClock = 0;
+    levelKicker.textContent = currentLevel.kicker;
     restoreInteractiveObjects();
+    updateStageGeometry(0);
     clearHeldInputs();
     state = "briefing";
     rescued = 0;
@@ -197,9 +315,10 @@
     message = "Click Start Rescue when ready";
     missionStatus.textContent = "AWAITING PILOT";
     briefingTitle.textContent = "Pilot briefing";
-    briefingCopy.textContent = `Untimed rescue: land gently at each marked bay, hold E to extract all ${totalSurvivors()} survivors, then return to the red base.`;
+    briefingCopy.textContent = currentLevel.briefing;
     startButton.textContent = "Start rescue";
     resetButton.textContent = "Reset mission";
+    nextButton.hidden = true;
   }
 
   function spriteBounds(object) {
@@ -286,6 +405,7 @@
         briefingCopy.textContent = "Rescue complete. You brought every survivor back to the coastal response base.";
         startButton.textContent = "Fly again";
         resetButton.textContent = "Retry mission";
+        nextButton.hidden = currentLevelNumber !== 1;
       } else if (pad.type === "base") {
         message = `BASE SECURE · ${totalSurvivors() - rescued} SURVIVOR${totalSurvivors() - rescued === 1 ? "" : "S"} STILL OUT THERE`;
         briefingTitle.textContent = "Base landing";
@@ -339,7 +459,14 @@
     windPhase += dt;
     helicopter.rotor += dt * (helicopter.grounded ? 11 : 28);
     updateParticles(dt);
-    if (state === "flying" || state === "landed") missionElapsed += dt;
+    if (state === "flying" || state === "landed") {
+      missionElapsed += dt;
+      updateStageGeometry(dt);
+      if (currentLevel.timeLimit !== null && missionElapsed >= currentLevel.timeLimit) {
+        timeExpired();
+        return;
+      }
+    }
     if (state !== "flying" && state !== "landed") return;
     extract(dt);
     if (state !== "flying" && state !== "landed") return;
@@ -485,11 +612,11 @@
 
     ctx.fillStyle = "#a7bd9f";
     ctx.font = "bold 9px Consolas, monospace";
-    ctx.fillText("RESCUE TRAINING BAY", 28, 132);
+    ctx.fillText(currentLevelNumber === 2 ? "DRIFTING DECK RESPONSE" : "RESCUE TRAINING BAY", 28, 132);
     ctx.textAlign = "right";
     ctx.fillStyle = "#859d91";
     ctx.font = "8px Consolas, monospace";
-    ctx.fillText("CALM AIR  /  NO ACTIVE HAZARDS", 932, 132);
+    ctx.fillText(currentLevelNumber === 2 ? "MOVING PLATFORMS  /  60 SECOND LIMIT" : "CALM AIR  /  NO ACTIVE HAZARDS", 932, 132);
     ctx.textAlign = "left";
 
     const floor = ctx.createLinearGradient(0, 432, 0, HEIGHT);
@@ -510,6 +637,31 @@
     }
     ctx.fillStyle = "rgba(224, 197, 117, 0.42)";
     ctx.fillRect(0, 528, WIDTH, 2);
+  }
+
+  function drawStageTracks() {
+    if (!currentLevel.tracks) return;
+    currentLevel.tracks.forEach((track, index) => {
+      if (!track) return;
+      const center = currentLevel.pads[index].x;
+      const y = 418;
+      ctx.strokeStyle = "rgba(224, 190, 110, 0.43)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(center - track.amplitude, y);
+      ctx.lineTo(center + track.amplitude, y);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(243, 215, 145, 0.7)";
+      ctx.lineWidth = 1;
+      for (const end of [center - track.amplitude, center + track.amplitude]) {
+        ctx.beginPath();
+        ctx.moveTo(end, y - 3);
+        ctx.lineTo(end, y + 3);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#f0d477";
+      ctx.fillRect(landingObjects[index].position.x - 2, y - 3, 4, 6);
+    });
   }
 
   function drawPad(pad, index) {
@@ -673,7 +825,7 @@
     ctx.fill();
     ctx.fillStyle = "#e8f0df";
     ctx.font = "bold 10px Consolas, monospace";
-    ctx.fillText("LEVEL 1 · UNTIMED RESCUE", x + 13, y + 19);
+    ctx.fillText(currentLevel.title, x + 13, y + 19);
     ctx.fillStyle = "#a2b9a9";
     ctx.font = "9px Consolas, monospace";
     ctx.fillText("SAVED", x + 13, y + 41);
@@ -692,14 +844,15 @@
       ctx.stroke();
     }
 
-    const elapsed = Math.floor(missionElapsed);
-    const elapsedLabel = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
+    const timerLabel = currentLevel.timeLimit === null
+      ? formatClock(missionElapsed)
+      : formatClock(currentLevel.timeLimit - missionElapsed);
     ctx.fillStyle = "#a2b9a9";
-    ctx.font = "9px Consolas, monospace";
-    ctx.fillText("ELAPSED", x + 13, y + 62);
+    ctx.font = currentLevel.timeLimit === null ? "9px Consolas, monospace" : "8px Consolas, monospace";
+    ctx.fillText(currentLevel.timeLimit === null ? "ELAPSED" : "TIME LEFT", x + 13, y + 62);
     ctx.fillStyle = "#dce9d7";
     ctx.font = "bold 11px Consolas, monospace";
-    ctx.fillText(elapsedLabel, x + 59, y + 62);
+    ctx.fillText(timerLabel, x + (currentLevel.timeLimit === null ? 59 : 70), y + 62);
 
     ctx.fillStyle = "rgba(13, 37, 42, 0.67)";
     ctx.beginPath();
@@ -747,7 +900,11 @@
     ctx.strokeStyle = "rgba(214, 230, 202, 0.18)";
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = state === "crashed" ? "#ffd0a1" : state === "complete" ? "#c9efbc" : "#dce9d7";
+    ctx.fillStyle = state === "crashed" || state === "time-expired"
+      ? "#ffd0a1"
+      : state === "complete"
+        ? "#c9efbc"
+        : "#dce9d7";
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.fillText(message.toUpperCase(), WIDTH / 2, 510);
@@ -776,6 +933,7 @@
   function draw() {
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     drawLandscape();
+    drawStageTracks();
     pads.forEach(drawPad);
     drawProgress();
     drawParticles();
@@ -813,6 +971,11 @@
   });
 
   resetButton.addEventListener("click", resetMission);
+  nextButton.addEventListener("click", () => {
+    if (currentLevelNumber !== 1 || state !== "complete") return;
+    setLevelConfiguration(2);
+    startMission();
+  });
 
   pointerButtons.forEach((button) => {
     const action = button.dataset.action;

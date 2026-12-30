@@ -334,6 +334,7 @@ canvas {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   flex: 0 0 auto;
   align-items: center;
   gap: 8px;
@@ -348,6 +349,17 @@ canvas {
 .button-reset:hover {
   border-color: rgba(174, 218, 180, 0.44);
   background: rgba(37, 69, 68, 0.88);
+}
+
+.button-next {
+  border-color: rgba(183, 213, 147, 0.38);
+  background: rgba(54, 86, 66, 0.88);
+  color: #d7edbd;
+}
+
+.button-next:hover {
+  border-color: rgba(209, 237, 170, 0.68);
+  background: rgba(66, 106, 75, 0.96);
 }
 
 .controls {
