@@ -25,11 +25,20 @@
   const MAX_LANDING_HORIZONTAL_SPEED = 82;
   const MAX_LANDING_VERTICAL_SPEED = 75;
   const TRAINING_MODE = true;
+  const LEVEL_TWO_CONSTRAINTS = {
+    countdownSeconds: 60,
+    movingTracks: [
+      null,
+      { amplitude: 38, speed: 1.05, phase: 0 },
+      { amplitude: 46, speed: 0.82, phase: 2.1 },
+      { amplitude: 34, speed: 1.18, phase: 4.2 }
+    ]
+  };
   const LEVEL_CONFIGS = {
     1: {
       title: "LEVEL 1 · UNTIMED RESCUE",
       kicker: "LEVEL 1 · UNTIMED RESCUE TRAINING",
-      timeLimit: null,
+      constraints: null,
       showFirstHint: true,
       briefing: "Untimed rescue: land gently at each marked bay, hold E to extract all 4 survivors, then return to the red base.",
       pads: [
@@ -37,26 +46,19 @@
         { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
         { x: 604, name: "RESCUE B", type: "rescue", people: 2 },
         { x: 858, name: "RESCUE C", type: "rescue", people: 1 }
-      ],
-      tracks: null
+      ]
     },
     2: {
       title: "LEVEL 2 · DRIFTING DECKS",
       kicker: "LEVEL 2 · TIMED MOVING DECKS",
-      timeLimit: 60,
+      constraints: LEVEL_TWO_CONSTRAINTS,
       showFirstHint: false,
-      briefing: "Rescue all four survivors from the shifting decks and return to base before the 60-second countdown expires.",
+      briefing: `Rescue all four survivors from the shifting decks and return to base before the ${LEVEL_TWO_CONSTRAINTS.countdownSeconds}-second countdown expires.`,
       pads: [
         { x: 92, name: "BASE", type: "base", people: 0 },
         { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
         { x: 604, name: "RESCUE B", type: "rescue", people: 2 },
         { x: 858, name: "RESCUE C", type: "rescue", people: 1 }
-      ],
-      tracks: [
-        null,
-        { amplitude: 38, speed: 1.05, phase: 0 },
-        { amplitude: 46, speed: 0.82, phase: 2.1 },
-        { amplitude: 34, speed: 1.18, phase: 4.2 }
       ]
     }
   };
@@ -81,6 +83,7 @@
   let currentLevelNumber = 1;
   let currentLevel = LEVEL_CONFIGS[currentLevelNumber];
   const pads = currentLevel.pads.map((pad) => ({ ...pad }));
+  const padVelocities = pads.map(() => 0);
 
   const heldActions = new Set();
   const actionSources = new Map();
@@ -222,15 +225,17 @@
   }
 
   function updateStageGeometry(dt) {
-    if (!currentLevel.tracks) return;
+    padVelocities.fill(0);
+    if (!currentLevel.constraints) return;
     if (dt > 0) levelClock += dt;
-    currentLevel.tracks.forEach((track, index) => {
+    currentLevel.constraints.movingTracks.forEach((track, index) => {
       if (!track) return;
       const pad = pads[index];
       const landing = landingObjects[index];
       const previousX = landing.position.x;
       const x = currentLevel.pads[index].x + Math.sin(levelClock * track.speed + track.phase) * track.amplitude;
       const deltaX = x - previousX;
+      padVelocities[index] = dt > 0 ? deltaX / dt : 0;
       pad.x = x;
       landing.position.x = x;
       survivorObjects[index].position.x = x;
@@ -250,7 +255,7 @@
     clearHeldInputs();
     missionStatus.textContent = "TIME EXPIRED";
     briefingTitle.textContent = "Rescue window closed";
-    briefingCopy.textContent = "The 60-second response window ended before everyone returned. Retry Level 2 and keep the drifting decks in view.";
+    briefingCopy.textContent = `The ${currentLevel.constraints.countdownSeconds}-second response window ended before everyone returned. Retry Level 2 and keep the drifting decks in view.`;
     message = "TIME EXPIRED · RETRY THE RESCUE";
     startButton.textContent = "Try again";
     resetButton.textContent = "Retry mission";
@@ -462,7 +467,7 @@
     if (state === "flying" || state === "landed") {
       missionElapsed += dt;
       updateStageGeometry(dt);
-      if (currentLevel.timeLimit !== null && missionElapsed >= currentLevel.timeLimit) {
+      if (currentLevel.constraints && missionElapsed >= currentLevel.constraints.countdownSeconds) {
         timeExpired();
         return;
       }
@@ -513,7 +518,9 @@
     const ground = groundAt(helicopter.x);
     if (newBottom >= ground && oldBottom <= ground + Math.max(0, helicopter.vy * dt) + 1) {
       const pad = padAtTouchdown();
-      const failure = touchdownFailure(pad, helicopter.vx, helicopter.vy);
+      const padIndex = pads.indexOf(pad);
+      const platformSpeed = padIndex < 0 ? 0 : padVelocities[padIndex];
+      const failure = touchdownFailure(pad, helicopter.vx - platformSpeed, helicopter.vy);
       if (!failure) {
         land(pad);
       } else if (TRAINING_MODE) {
@@ -640,8 +647,8 @@
   }
 
   function drawStageTracks() {
-    if (!currentLevel.tracks) return;
-    currentLevel.tracks.forEach((track, index) => {
+    if (!currentLevel.constraints) return;
+    currentLevel.constraints.movingTracks.forEach((track, index) => {
       if (!track) return;
       const center = currentLevel.pads[index].x;
       const y = 418;
@@ -844,15 +851,15 @@
       ctx.stroke();
     }
 
-    const timerLabel = currentLevel.timeLimit === null
-      ? formatClock(missionElapsed)
-      : formatClock(currentLevel.timeLimit - missionElapsed);
+    const timerLabel = currentLevel.constraints
+      ? formatClock(currentLevel.constraints.countdownSeconds - missionElapsed)
+      : formatClock(Math.floor(missionElapsed));
     ctx.fillStyle = "#a2b9a9";
-    ctx.font = currentLevel.timeLimit === null ? "9px Consolas, monospace" : "8px Consolas, monospace";
-    ctx.fillText(currentLevel.timeLimit === null ? "ELAPSED" : "TIME LEFT", x + 13, y + 62);
+    ctx.font = currentLevel.constraints ? "8px Consolas, monospace" : "9px Consolas, monospace";
+    ctx.fillText(currentLevel.constraints ? "TIME LEFT" : "ELAPSED", x + 13, y + 62);
     ctx.fillStyle = "#dce9d7";
     ctx.font = "bold 11px Consolas, monospace";
-    ctx.fillText(timerLabel, x + (currentLevel.timeLimit === null ? 59 : 70), y + 62);
+    ctx.fillText(timerLabel, x + (currentLevel.constraints ? 70 : 59), y + 62);
 
     ctx.fillStyle = "rgba(13, 37, 42, 0.67)";
     ctx.beginPath();
