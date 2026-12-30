@@ -426,6 +426,8 @@ kbd {
 
   .actions {
     align-self: flex-end;
+    width: 100%;
+    justify-content: flex-end;
   }
 
   .controls {

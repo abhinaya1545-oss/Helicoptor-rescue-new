@@ -27,6 +27,12 @@
   const TRAINING_MODE = true;
   const LEVEL_TWO_CONSTRAINTS = {
     countdownSeconds: 60,
+    challenger: {
+      warningSeconds: 2.5,
+      activeSeconds: 1.5,
+      recoverySeconds: 4,
+      windAcceleration: 105
+    },
     movingTracks: [
       null,
       { amplitude: 38, speed: 1.05, phase: 0 },
@@ -246,11 +252,35 @@
   }
 
   function formatClock(seconds) {
-    const rounded = Math.max(0, Math.ceil(seconds));
+    const rounded = Math.max(0, Math.ceil(seconds - 1e-6));
     return `${String(Math.floor(rounded / 60)).padStart(2, "0")}:${String(rounded % 60).padStart(2, "0")}`;
   }
 
+  function challengeState() {
+    if (!currentLevel.constraints) return null;
+    const challenger = currentLevel.constraints.challenger;
+    const cycleLength = challenger.warningSeconds + challenger.activeSeconds + challenger.recoverySeconds;
+    const cycleTime = missionElapsed % cycleLength;
+    const direction = Math.floor(missionElapsed / cycleLength) % 2 === 0 ? 1 : -1;
+    if (cycleTime < challenger.warningSeconds) {
+      return { phase: "warning", secondsRemaining: challenger.warningSeconds - cycleTime, direction };
+    }
+    if (cycleTime < challenger.warningSeconds + challenger.activeSeconds) {
+      return {
+        phase: "active",
+        secondsRemaining: challenger.warningSeconds + challenger.activeSeconds - cycleTime,
+        direction
+      };
+    }
+    return {
+      phase: "recovery",
+      secondsRemaining: cycleLength - cycleTime,
+      direction
+    };
+  }
+
   function timeExpired() {
+    missionElapsed = currentLevel.constraints.countdownSeconds;
     state = "time-expired";
     clearHeldInputs();
     missionStatus.textContent = "TIME EXPIRED";
@@ -305,6 +335,7 @@
 
   function resetMission() {
     levelClock = 0;
+    windPhase = 0;
     levelKicker.textContent = currentLevel.kicker;
     restoreInteractiveObjects();
     updateStageGeometry(0);
@@ -467,7 +498,7 @@
     if (state === "flying" || state === "landed") {
       missionElapsed += dt;
       updateStageGeometry(dt);
-      if (currentLevel.constraints && missionElapsed >= currentLevel.constraints.countdownSeconds) {
+      if (currentLevel.constraints && missionElapsed >= currentLevel.constraints.countdownSeconds - 1e-6) {
         timeExpired();
         return;
       }
@@ -497,7 +528,10 @@
     const descend = heldActions.has("descend");
     const left = heldActions.has("left");
     const right = heldActions.has("right");
-    const wind = 0;
+    const challenge = challengeState();
+    const wind = challenge && challenge.phase === "active"
+      ? challenge.direction * currentLevel.constraints.challenger.windAcceleration
+      : 0;
 
     helicopter.vx += ((right ? 195 : 0) - (left ? 195 : 0) + wind) * dt;
     helicopter.vy += (GRAVITY + (thrust ? -510 : 0) + (descend ? 185 : 0)) * dt;
@@ -623,7 +657,9 @@
     ctx.textAlign = "right";
     ctx.fillStyle = "#859d91";
     ctx.font = "8px Consolas, monospace";
-    ctx.fillText(currentLevelNumber === 2 ? "MOVING PLATFORMS  /  60 SECOND LIMIT" : "CALM AIR  /  NO ACTIVE HAZARDS", 932, 132);
+    ctx.fillText(currentLevel.constraints
+      ? `MOVING PLATFORMS  /  ${currentLevel.constraints.countdownSeconds} SECOND LIMIT`
+      : "CALM AIR  /  NO ACTIVE HAZARDS", 932, 132);
     ctx.textAlign = "left";
 
     const floor = ctx.createLinearGradient(0, 432, 0, HEIGHT);
@@ -826,6 +862,7 @@
   function drawProgress() {
     const x = 25;
     const y = 25;
+    const challenge = challengeState();
     ctx.fillStyle = "rgba(13, 37, 42, 0.73)";
     ctx.beginPath();
     ctx.roundRect(x, y, 220, 74, 9);
@@ -863,17 +900,39 @@
 
     ctx.fillStyle = "rgba(13, 37, 42, 0.67)";
     ctx.beginPath();
-    ctx.roundRect(WIDTH - 250, y, 225, 66, 9);
+    ctx.roundRect(WIDTH - 250, y, 225, challenge ? 90 : 66, 9);
     ctx.fill();
-    ctx.fillStyle = "#b5caba";
-    ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText("SAFE LANDING", WIDTH - 237, y + 18);
-    ctx.fillStyle = "#f0d98f";
-    ctx.font = "8px Consolas, monospace";
-    ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED} · V < ${MAX_LANDING_VERTICAL_SPEED} px/s`, WIDTH - 237, y + 37);
-    ctx.fillStyle = "#a9dfb1";
-    ctx.fillText("HOLD E · EXTRACT", WIDTH - 237, y + 54);
+    if (challenge) {
+      const phaseTitle = challenge.phase === "warning"
+        ? "GUST WARNING"
+        : challenge.phase === "active"
+          ? "CROSSWIND ACTIVE"
+          : "RECOVERY WINDOW";
+      const phaseDetail = challenge.phase === "warning"
+        ? `GUST IN ${challenge.secondsRemaining.toFixed(1)}s`
+        : challenge.phase === "active"
+          ? `PUSH ${challenge.direction > 0 ? "RIGHT" : "LEFT"} · ${challenge.secondsRemaining.toFixed(1)}s`
+          : `CLEAR AIR · ${challenge.secondsRemaining.toFixed(1)}s`;
+      ctx.fillStyle = challenge.phase === "active" ? "#ff9a79" : challenge.phase === "warning" ? "#f0d98f" : "#a9dfb1";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.fillText(phaseTitle, WIDTH - 237, y + 18);
+      ctx.font = "8px Consolas, monospace";
+      ctx.fillText(phaseDetail, WIDTH - 237, y + 37);
+      ctx.fillStyle = "#f0d98f";
+      ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED} · V < ${MAX_LANDING_VERTICAL_SPEED}`, WIDTH - 237, y + 57);
+      ctx.fillStyle = "#a9dfb1";
+      ctx.fillText("HOLD E · EXTRACT", WIDTH - 237, y + 77);
+    } else {
+      ctx.fillStyle = "#b5caba";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.fillText("SAFE LANDING", WIDTH - 237, y + 18);
+      ctx.fillStyle = "#f0d98f";
+      ctx.font = "8px Consolas, monospace";
+      ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED} · V < ${MAX_LANDING_VERTICAL_SPEED} px/s`, WIDTH - 237, y + 37);
+      ctx.fillStyle = "#a9dfb1";
+      ctx.fillText("HOLD E · EXTRACT", WIDTH - 237, y + 54);
+    }
     ctx.textAlign = "left";
   }
 
