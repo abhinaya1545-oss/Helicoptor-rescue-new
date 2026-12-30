@@ -153,7 +153,7 @@
     message = "Lift off · land gently beside the marked survivors";
     missionStatus.textContent = "AIRBORNE";
     briefingTitle.textContent = "Rescue in progress";
-    briefingCopy.textContent = "Land on a marked rescue pad, then hold E until each survivor is aboard. Return to the red base pad.";
+    briefingCopy.textContent = `Untimed objective: extract all ${totalSurvivors()} survivors, then land safely at the red base. R or Reset mission starts fresh.`;
     startButton.textContent = "Restart mission";
   }
 
@@ -197,8 +197,9 @@
     message = "Click Start Rescue when ready";
     missionStatus.textContent = "AWAITING PILOT";
     briefingTitle.textContent = "Pilot briefing";
-    briefingCopy.textContent = "Click a pad to set a waypoint. Land gently at a rescue bay, hold E to extract survivors, then return to the red base pad.";
+    briefingCopy.textContent = `Untimed rescue: land gently at each marked bay, hold E to extract all ${totalSurvivors()} survivors, then return to the red base.`;
     startButton.textContent = "Start rescue";
+    resetButton.textContent = "Reset mission";
   }
 
   function spriteBounds(object) {
@@ -249,6 +250,7 @@
     briefingCopy.textContent = "The aircraft needs a restart. Keep your horizontal drift down and touch down softly on a marked pad.";
     message = "HARD LANDING · RESTART THE MISSION";
     startButton.textContent = "Try again";
+    resetButton.textContent = "Retry mission";
     createBurst(helicopter.x, helicopter.y, "#ffbd73", 24);
   }
 
@@ -274,8 +276,8 @@
       briefingCopy.textContent = "Keep the helicopter settled and hold E to bring everyone aboard. Lift off with ↑ when ready.";
     } else {
       state = "landed";
-      missionStatus.textContent = pad.type === "base" && rescued === totalSurvivors() ? "MISSION COMPLETE" : "ON THE GROUND";
-      if (pad.type === "base" && rescued === totalSurvivors()) {
+      missionStatus.textContent = pad.type === "base" && allSurvivorsRescued() ? "MISSION COMPLETE" : "ON THE GROUND";
+      if (pad.type === "base" && allSurvivorsRescued()) {
         state = "complete";
         helicopter.state = "completed";
         landingObjects[padIndex].state = "completed";
@@ -283,6 +285,7 @@
         briefingTitle.textContent = "Everyone is safe";
         briefingCopy.textContent = "Rescue complete. You brought every survivor back to the coastal response base.";
         startButton.textContent = "Fly again";
+        resetButton.textContent = "Retry mission";
       } else if (pad.type === "base") {
         message = `BASE SECURE · ${totalSurvivors() - rescued} SURVIVOR${totalSurvivors() - rescued === 1 ? "" : "S"} STILL OUT THERE`;
         briefingTitle.textContent = "Base landing";
@@ -297,6 +300,10 @@
 
   function totalSurvivors() {
     return pads.reduce((total, pad) => total + pad.people, 0);
+  }
+
+  function allSurvivorsRescued() {
+    return survivorObjects.slice(1).every((object) => object.remaining === 0 && object.state === "completed");
   }
 
   function extract(dt) {
@@ -666,7 +673,7 @@
     ctx.fill();
     ctx.fillStyle = "#e8f0df";
     ctx.font = "bold 10px Consolas, monospace";
-    ctx.fillText("LEVEL 1 · RESCUE", x + 13, y + 19);
+    ctx.fillText("LEVEL 1 · UNTIMED RESCUE", x + 13, y + 19);
     ctx.fillStyle = "#a2b9a9";
     ctx.font = "9px Consolas, monospace";
     ctx.fillText("SAVED", x + 13, y + 41);
