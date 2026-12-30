@@ -1,16 +1,45 @@
 # Highwater — Level Playthroughs
 
+## Static release guide
+
+The release is the four-file `g0984` folder. Open `index.html` directly; no
+build, package install, web server, or external asset is required. The page
+loads `style.css` and `game.js` through same-folder relative paths.
+
+Controls:
+
+- Keyboard: arrows or WASD steer/lift/descend; hold `E` to extract; `R` retries
+  the current level.
+- Pointer: press and hold the directional buttons; hold **Hold E · Extract**
+  at a rescue pad. Click a marked pad to set a waypoint.
+- **Start rescue** starts the tutorial. **Next level** follows a Level 1 win.
+  **Retry mission** or `R` resets the current level; **Retry stage** starts it
+  immediately. After a Level 2 result, **Play again** returns to the Level 1
+  briefing.
+
+Winning steps: land fully inside each marked rescue pad below the displayed
+horizontal/vertical speed limits, hold extract until the survivors are aboard,
+then land safely at the red base. Level 1 is untimed and teaches this loop in
+calm air. Level 2 keeps the loop but adds moving decks, gust windows, and a
+42-second deadline.
+
+AI assistance: AI assistance was used for implementation, debugging, test
+harnesses, and release documentation; this project uses original canvas
+graphics and synthesized Web Audio. Team changes: no team membership or
+ownership changes were made as part of this release.
+
 Level 1 is an untimed rescue exercise. Extract all four survivors at Rescue A,
 Rescue B, and Rescue C, then land safely at the red base. `R` and the reset
 button restore the opening state.
 
 ## Verification
 
-The local page was opened from a fresh load and showed `AWAITING PILOT`. The
-browser page became unavailable after the Start button check, so the complete
-playthrough below was replayed against `game.js` in Node. The replay used the
-game's actual keyboard `keydown`/`keyup` handlers and update function at 60
-frames per second; a read-only test hook observed state and canvas text.
+The static page was opened directly from the clean `g0984` folder in a local
+browser. It loaded the relative stylesheet and script, rendered the canvas,
+showed `AWAITING PILOT`, and changed to `AIRBORNE` after Start. No browser
+console or page errors occurred at a 960-pixel viewport. Full deterministic
+playthroughs below used the actual keyboard/pointer handlers and update
+function from the same folder in a Node harness at 60 frames per second.
 
 | Check | Input | Observed result |
 | --- | --- | --- |
@@ -160,3 +189,40 @@ The transition harness checked Level 1 start and win, Next level, Level 2 win
 and timeout, current-stage retry, and Play again back to the tutorial. Three
 additional full transition cycles left exactly one registered
 `requestAnimationFrame` loop.
+
+## Clean-folder release run
+
+Both playable levels were run in sequence from the standalone folder, using
+keyboard controls for Level 1 and pointer controls for Level 2. Each landing
+and extraction went through the normal update, collider, and survivor-state
+rules.
+
+| Stage | Input | Observed result |
+| --- | --- | --- |
+| Level 1 | Keyboard, 1,603 frames (26.72s) | Rescue A at x=344.70; Rescue B at x=598.34; Rescue C at x=852.47; 4/4 survivors; safely returned to base at x=95.35; `MISSION COMPLETE`. |
+| Level 2 | Pointer buttons, 1,724 frames (28.73s) | Moving Rescue A at x=305.64; Rescue B at x=553.32; Rescue C at x=837.57; 4/4 survivors; returned to base at x=93.97 with time remaining; `MISSION COMPLETE`. |
+
+Input/collision boundary checks passed: multiple keyboard aliases and
+simultaneous pointer IDs stayed held until their last release; blur cleared
+keyboard input; a scaled pointer click on the inclusive pad edge selected the
+pad, a point just outside did not, and canvas corner clicks selected nothing.
+The collider accepted the inclusive ±20-pixel helicopter-center boundary and
+rejected x=20.01 pixels beyond it. Speeds just below both limits passed;
+horizontal speed 82 px/s and vertical speed 75 px/s returned their respective
+blocking reasons. An actual high-speed contact showed `PICKUP BLOCKED` and
+credited no survivors.
+
+Failure/retry checks produced `TIME EXPIRED` at 42 seconds. Three retries
+were exercised through `R`, **Reset mission**, and **Retry stage**; each
+restored Level 2 to 0/4, 0:42, and the opening moving-deck positions. **Play
+again** after the failure restored the Level 1 briefing and 0/4 state.
+
+Debug-overlay/source-marker search found no debug UI, test hook, debugger, or
+console logging in the release files. The full routes were not flown manually
+in the browser; the browser verification covered direct-file loading, initial
+render, Start, and console errors, while full playthroughs used the actual game
+handlers/update logic in Node. Audible output was not reviewed by listening in
+the browser; Web Audio scheduling and mute behavior were checked with a mock.
+Browser layout checks fit without horizontal overflow at 320, 360, and 960
+pixels. At narrower widths the existing `body` minimum width causes a small
+horizontal overflow; sub-320-pixel layout was not further optimized.
