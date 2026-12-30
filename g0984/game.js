@@ -18,11 +18,12 @@
   const HELI_BOTTOM_OFFSET = 15;
   const GRAVITY = 250;
   const PAD_WIDTH = 96;
+  const TRAINING_MODE = true;
   const pads = [
     { x: 92, name: "BASE", type: "base", people: 0 },
-    { x: 350, name: "ISLAND A", type: "rescue", people: 1 },
-    { x: 604, name: "ISLAND B", type: "rescue", people: 2 },
-    { x: 858, name: "ISLAND C", type: "rescue", people: 1 }
+    { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
+    { x: 604, name: "RESCUE B", type: "rescue", people: 2 },
+    { x: 858, name: "RESCUE C", type: "rescue", people: 1 }
   ];
 
   const keys = new Set();
@@ -33,6 +34,7 @@
   let extractionProgress = 0;
   let activePad = pads[0];
   let waypointIndex = 1;
+  let firstHintActive = false;
   let message = "Click Start Rescue when ready";
   let previousTime = 0;
   let lastFrameTime = 0;
@@ -40,10 +42,7 @@
   let particles = [];
 
   function groundAt(x) {
-    for (const pad of pads) {
-      if (Math.abs(x - pad.x) <= PAD_WIDTH / 2) return 432;
-    }
-    return 432 + 34 * Math.sin(x * 0.0082 + 0.6) + 18 * Math.sin(x * 0.0205 + 1.7);
+    return 432;
   }
 
   function startMission() {
@@ -54,10 +53,11 @@
     resetMission();
     state = "flying";
     helicopter.grounded = true;
+    firstHintActive = true;
     message = "Lift off · land gently beside the marked survivors";
     missionStatus.textContent = "AIRBORNE";
     briefingTitle.textContent = "Rescue in progress";
-    briefingCopy.textContent = "Land on an island pad, then hold E until each survivor is aboard. Return to the red base pad.";
+    briefingCopy.textContent = "Land on a marked rescue pad, then hold E until each survivor is aboard. Return to the red base pad.";
     startButton.textContent = "Restart mission";
   }
 
@@ -69,11 +69,12 @@
     extractionProgress = 0;
     activePad = pads[0];
     waypointIndex = 1;
+    firstHintActive = false;
     particles = [];
     message = "Click Start Rescue when ready";
     missionStatus.textContent = "AWAITING PILOT";
     briefingTitle.textContent = "Pilot briefing";
-    briefingCopy.textContent = "Click a pad to set a waypoint. Land gently on an island, hold E to extract survivors, then return to the red base pad.";
+    briefingCopy.textContent = "Click a pad to set a waypoint. Land gently at a rescue bay, hold E to extract survivors, then return to the red base pad.";
     startButton.textContent = "Start rescue";
   }
 
@@ -126,11 +127,11 @@
       } else if (pad.type === "base") {
         message = `BASE SECURE · ${totalSurvivors() - rescued} SURVIVOR${totalSurvivors() - rescued === 1 ? "" : "S"} STILL OUT THERE`;
         briefingTitle.textContent = "Base landing";
-        briefingCopy.textContent = "The rescue is not finished yet. Lift off and check the remaining island pads.";
+        briefingCopy.textContent = "The rescue is not finished yet. Lift off and check the remaining rescue bays.";
       } else {
-        message = "PAD SECURE · LIFT OFF WHEN READY";
-        briefingTitle.textContent = "Island pad secure";
-        briefingCopy.textContent = "No survivors remain at this site. Lift off and continue to the next marked island.";
+        message = pad.type === "training-floor" ? "SAFE FLOOR LANDING · APPROACH A MARKED RESCUE PAD" : "PAD SECURE · LIFT OFF WHEN READY";
+        briefingTitle.textContent = pad.type === "training-floor" ? "Practice landing" : "Rescue pad secure";
+        briefingCopy.textContent = pad.type === "training-floor" ? "No damage. Lift off and aim for a marked rescue pad to extract survivors." : "No survivors remain at this site. Lift off and continue to the next marked rescue pad.";
       }
     }
   }
@@ -155,7 +156,7 @@
       if (survivors[padIndex] === 0) {
         message = `SURVIVORS SECURE · ${rescued} / ${totalSurvivors()} ABOARD`;
         briefingTitle.textContent = "Site cleared";
-        briefingCopy.textContent = "Everyone here is aboard. Lift off and follow the flare to the next island.";
+        briefingCopy.textContent = "Everyone here is aboard. Lift off and follow the flare to the next rescue bay.";
         missionStatus.textContent = "SITE CLEARED";
       } else {
         message = `EXTRACTING · ${survivors[padIndex]} REMAIN`;
@@ -177,6 +178,7 @@
         helicopter.grounded = false;
         helicopter.vy = -118;
         helicopter.vx *= 0.5;
+        firstHintActive = false;
         state = "flying";
         missionStatus.textContent = "AIRBORNE";
         message = "IN FLIGHT · APPROACH THE NEXT PAD SLOWLY";
@@ -191,7 +193,7 @@
     const descend = keys.has("arrowdown") || keys.has("s");
     const left = keys.has("arrowleft") || keys.has("a");
     const right = keys.has("arrowright") || keys.has("d");
-    const wind = Math.sin(windPhase * 0.65) * 10;
+    const wind = 0;
 
     helicopter.vx += ((right ? 195 : 0) - (left ? 195 : 0) + wind) * dt;
     helicopter.vy += (GRAVITY + (thrust ? -510 : 0) + (descend ? 185 : 0)) * dt;
@@ -214,11 +216,18 @@
       const pad = nearestPad(helicopter.x);
       if (pad && Math.abs(helicopter.vx) < 82 && Math.abs(helicopter.vy) < 75) {
         land(pad);
+      } else if (TRAINING_MODE) {
+        land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 });
+        message = "SAFE FLOOR LANDING · APPROACH A MARKED RESCUE PAD";
       } else {
         crash();
       }
     } else if (newBottom > ground + 8) {
-      crash();
+      if (TRAINING_MODE) {
+        land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 });
+      } else {
+        crash();
+      }
     }
 
     if (helicopter.y < 68) {
@@ -251,126 +260,81 @@
     });
   }
 
-  function drawCloud(x, y, scale) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    ctx.fillStyle = "rgba(244, 250, 234, 0.64)";
-    ctx.beginPath();
-    ctx.ellipse(0, 8, 40, 12, 0, 0, Math.PI * 2);
-    ctx.ellipse(-18, 3, 18, 14, 0, 0, Math.PI * 2);
-    ctx.ellipse(2, -2, 22, 18, 0, 0, Math.PI * 2);
-    ctx.ellipse(24, 5, 17, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
   function drawLandscape() {
-    const sky = ctx.createLinearGradient(0, 0, 0, 432);
-    sky.addColorStop(0, "#83b5c2");
-    sky.addColorStop(0.6, "#b9d4c8");
-    sky.addColorStop(1, "#e1ddba");
-    ctx.fillStyle = sky;
+    const wall = ctx.createLinearGradient(0, 0, 0, 432);
+    wall.addColorStop(0, "#19323a");
+    wall.addColorStop(0.56, "#28434a");
+    wall.addColorStop(1, "#334d4d");
+    ctx.fillStyle = wall;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    ctx.fillStyle = "rgba(255, 232, 173, 0.8)";
-    ctx.beginPath();
-    ctx.arc(810, 118, 39, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(255, 243, 203, 0.15)";
-    ctx.beginPath();
-    ctx.arc(810, 118, 57, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = "#152b33";
+    ctx.fillRect(0, 0, WIDTH, 103);
+    ctx.fillStyle = "#355058";
+    ctx.fillRect(0, 98, WIDTH, 8);
+    ctx.fillStyle = "rgba(161, 197, 177, 0.12)";
+    ctx.fillRect(0, 107, WIDTH, 2);
 
-    drawCloud(200, 125, 0.8);
-    drawCloud(546, 77, 0.56);
-    drawCloud(900, 215, 0.5);
-
-    ctx.fillStyle = "#829d93";
-    ctx.beginPath();
-    ctx.moveTo(0, 354);
-    ctx.lineTo(115, 214);
-    ctx.lineTo(210, 337);
-    ctx.lineTo(331, 184);
-    ctx.lineTo(466, 357);
-    ctx.lineTo(603, 224);
-    ctx.lineTo(748, 352);
-    ctx.lineTo(876, 200);
-    ctx.lineTo(960, 310);
-    ctx.lineTo(960, 432);
-    ctx.lineTo(0, 432);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#9db4a0";
-    ctx.beginPath();
-    ctx.moveTo(0, 378);
-    ctx.lineTo(141, 283);
-    ctx.lineTo(241, 386);
-    ctx.lineTo(382, 250);
-    ctx.lineTo(532, 399);
-    ctx.lineTo(674, 280);
-    ctx.lineTo(810, 395);
-    ctx.lineTo(929, 273);
-    ctx.lineTo(960, 309);
-    ctx.lineTo(960, 432);
-    ctx.lineTo(0, 432);
-    ctx.closePath();
-    ctx.fill();
-
-    const water = ctx.createLinearGradient(0, 350, 0, 440);
-    water.addColorStop(0, "#719d92");
-    water.addColorStop(1, "#457e80");
-    ctx.fillStyle = water;
-    ctx.fillRect(0, 350, WIDTH, 90);
-    for (let i = 0; i < 11; i += 1) {
-      const y = 360 + i * 6;
-      ctx.beginPath();
-      ctx.moveTo((i * 73 + windPhase * 18) % 120, y);
-      ctx.bezierCurveTo(240, y - 3, 570, y + 3, 960, y - 2);
-      ctx.strokeStyle = i % 3 === 0 ? "rgba(216, 238, 210, 0.22)" : "rgba(213, 235, 212, 0.11)";
-      ctx.lineWidth = i % 3 === 0 ? 2 : 1;
-      ctx.stroke();
+    for (let x = 28; x < WIDTH; x += 160) {
+      ctx.fillStyle = "rgba(15, 33, 39, 0.36)";
+      ctx.fillRect(x, 116, 4, 300);
+      ctx.fillStyle = "rgba(173, 202, 177, 0.08)";
+      ctx.fillRect(x + 5, 116, 1, 300);
     }
 
-    const ground = ctx.createLinearGradient(0, 470, 0, 560);
-    ground.addColorStop(0, "#8d9a69");
-    ground.addColorStop(1, "#596d50");
-    ctx.beginPath();
-    ctx.moveTo(0, groundAt(0));
-    for (let x = 0; x <= WIDTH; x += 8) ctx.lineTo(x, groundAt(x));
-    ctx.lineTo(WIDTH, HEIGHT);
-    ctx.lineTo(0, HEIGHT);
-    ctx.closePath();
-    ctx.fillStyle = ground;
-    ctx.fill();
+    for (const x of [70, 265, 460, 655, 850]) {
+      ctx.fillStyle = "#1c363d";
+      ctx.fillRect(x, 163, 126, 116);
+      ctx.fillStyle = "#526b67";
+      ctx.fillRect(x + 5, 168, 116, 101);
+      ctx.fillStyle = "#6d8881";
+      ctx.fillRect(x + 10, 173, 106, 91);
+      ctx.fillStyle = "rgba(213, 227, 197, 0.1)";
+      ctx.fillRect(x + 10, 173, 106, 45);
+      ctx.fillStyle = "#394e4c";
+      ctx.fillRect(x + 61, 168, 4, 101);
+      ctx.fillRect(x + 5, 215, 116, 4);
+      ctx.fillStyle = "rgba(215, 224, 192, 0.09)";
+      ctx.fillRect(x + 15, 180, 34, 3);
+    }
 
-    ctx.fillStyle = "rgba(218, 210, 156, 0.42)";
-    ctx.fillRect(0, 432, WIDTH, 1);
-    drawTrees();
-  }
+    ctx.fillStyle = "#213a40";
+    ctx.fillRect(397, 290, 166, 126);
+    ctx.fillStyle = "#30494a";
+    ctx.fillRect(406, 299, 148, 117);
+    ctx.strokeStyle = "rgba(159, 189, 169, 0.23)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(406, 299, 148, 117);
+    ctx.fillStyle = "rgba(15, 32, 38, 0.24)";
+    ctx.fillRect(421, 310, 118, 106);
 
-  function drawTrees() {
-    const trees = [18, 148, 193, 258, 479, 520, 731, 771, 929, 949];
-    trees.forEach((x, index) => {
-      const y = groundAt(x);
-      if (nearestPad(x)) return;
-      const h = 22 + (index % 3) * 6;
-      ctx.fillStyle = "#5b6449";
-      ctx.fillRect(x - 2, y - h * 0.35, 4, h * 0.45);
-      ctx.fillStyle = index % 2 ? "#526d55" : "#617952";
-      ctx.beginPath();
-      ctx.moveTo(x, y - h);
-      ctx.lineTo(x - 12, y - h * 0.2);
-      ctx.lineTo(x + 12, y - h * 0.2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(x, y - h * 0.76);
-      ctx.lineTo(x - 10, y - h * 0.05);
-      ctx.lineTo(x + 10, y - h * 0.05);
-      ctx.closePath();
-      ctx.fill();
-    });
+    ctx.fillStyle = "#a7bd9f";
+    ctx.font = "bold 9px Consolas, monospace";
+    ctx.fillText("RESCUE TRAINING BAY", 28, 132);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#859d91";
+    ctx.font = "8px Consolas, monospace";
+    ctx.fillText("CALM AIR  /  NO ACTIVE HAZARDS", 932, 132);
+    ctx.textAlign = "left";
+
+    const floor = ctx.createLinearGradient(0, 432, 0, HEIGHT);
+    floor.addColorStop(0, "#425653");
+    floor.addColorStop(1, "#253a3c");
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, 432, WIDTH, HEIGHT - 432);
+    ctx.fillStyle = "#b8c89f";
+    ctx.fillRect(0, 430, WIDTH, 2);
+    ctx.fillStyle = "rgba(196, 209, 171, 0.11)";
+    ctx.fillRect(0, 435, WIDTH, 1);
+
+    for (let x = 25; x < WIDTH; x += 80) {
+      ctx.fillStyle = "rgba(207, 218, 186, 0.12)";
+      ctx.fillRect(x, 471, 42, 2);
+      ctx.fillStyle = "rgba(20, 39, 41, 0.22)";
+      ctx.fillRect(x, 503, 56, 1);
+    }
+    ctx.fillStyle = "rgba(224, 197, 117, 0.42)";
+    ctx.fillRect(0, 528, WIDTH, 2);
   }
 
   function drawPad(pad, index) {
@@ -389,15 +353,15 @@
       ctx.fillText("WAYPOINT", pad.x, y - 61);
       ctx.textAlign = "left";
     }
-    ctx.fillStyle = isBase ? "rgba(220, 115, 95, 0.3)" : "rgba(239, 226, 164, 0.22)";
-    ctx.fillRect(pad.x - PAD_WIDTH / 2, y - 5, PAD_WIDTH, 10);
-    ctx.strokeStyle = isBase ? "#e78b73" : "#e6d98d";
-    ctx.lineWidth = 2;
+    ctx.fillStyle = isBase ? "rgba(230, 107, 82, 0.34)" : "rgba(177, 235, 132, 0.24)";
+    ctx.fillRect(pad.x - PAD_WIDTH / 2, y - 8, PAD_WIDTH, 16);
+    ctx.strokeStyle = isBase ? "#ff9476" : "#c4f58a";
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(pad.x - PAD_WIDTH / 2, y - 4);
-    ctx.lineTo(pad.x + PAD_WIDTH / 2, y - 4);
+    ctx.moveTo(pad.x - PAD_WIDTH / 2, y - 5);
+    ctx.lineTo(pad.x + PAD_WIDTH / 2, y - 5);
     ctx.stroke();
-    ctx.fillStyle = isBase ? "#e78b73" : "#f2e7ac";
+    ctx.fillStyle = isBase ? "#ffad89" : "#d7f6a0";
     ctx.font = "bold 8px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.fillText(pad.name, pad.x, y + 21);
@@ -539,21 +503,35 @@
     ctx.fillStyle = "#b5caba";
     ctx.font = "9px Consolas, monospace";
     ctx.textAlign = "right";
-    ctx.fillText("WIND", WIDTH - 208, y + 18);
-    const windStrength = Math.round(Math.abs(Math.sin(windPhase * 0.65) * 10) / 10 * 100);
-    ctx.fillStyle = windStrength > 65 ? "#f2c37c" : "#9edbb0";
-    ctx.fillText(`${windStrength}%  ↗`, WIDTH - 39, y + 18);
+    ctx.fillText("TRAINING AIR", WIDTH - 208, y + 18);
+    ctx.fillStyle = "#9edbb0";
+    ctx.fillText("CALM · 0%", WIDTH - 39, y + 18);
     ctx.strokeStyle = "rgba(222, 237, 220, 0.24)";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(WIDTH - 208, y + 31);
     ctx.lineTo(WIDTH - 42, y + 31);
     ctx.stroke();
-    ctx.strokeStyle = windStrength > 65 ? "#e3b77b" : "#9fdbb0";
+    ctx.textAlign = "left";
+  }
+
+  function drawFirstHint() {
+    if (!firstHintActive) return;
+    const text = "FIRST MOVE  ·  ↑  LIFT OFF";
+    ctx.font = "bold 8px Consolas, monospace";
+    const width = ctx.measureText(text).width + 20;
+    const x = Math.max(12, Math.min(WIDTH - width - 12, helicopter.x - width / 2));
+    const y = Math.max(112, helicopter.y - 60);
+    ctx.fillStyle = "rgba(15, 35, 38, 0.94)";
     ctx.beginPath();
-    ctx.moveTo(WIDTH - 208, y + 31);
-    ctx.lineTo(WIDTH - 208 + 1.66 * windStrength, y + 31);
+    ctx.roundRect(x, y, width, 25, 7);
+    ctx.fill();
+    ctx.strokeStyle = "#f0d477";
+    ctx.lineWidth = 1.5;
     ctx.stroke();
+    ctx.fillStyle = "#f2df9e";
+    ctx.textAlign = "center";
+    ctx.fillText(text, x + width / 2, y + 16);
     ctx.textAlign = "left";
   }
 
@@ -600,6 +578,7 @@
     drawProgress();
     drawParticles();
     drawHelicopter();
+    drawFirstHint();
     drawMissionMessage();
   }
 
