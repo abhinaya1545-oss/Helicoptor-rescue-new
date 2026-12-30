@@ -351,6 +351,22 @@ canvas {
   background: rgba(37, 69, 68, 0.88);
 }
 
+.button-audio {
+  border-color: rgba(165, 196, 177, 0.24);
+  background: rgba(20, 45, 50, 0.76);
+  color: #b7c9bd;
+}
+
+.button-audio:hover {
+  border-color: rgba(174, 218, 180, 0.44);
+  background: rgba(37, 69, 68, 0.88);
+}
+
+.button-audio:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .button-next {
   border-color: rgba(183, 213, 147, 0.38);
   background: rgba(54, 86, 66, 0.88);

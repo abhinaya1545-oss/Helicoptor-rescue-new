@@ -6,11 +6,17 @@
   const startButton = document.getElementById("start-button");
   const resetButton = document.getElementById("reset-button");
   const nextButton = document.getElementById("next-button");
+  const audioButton = document.getElementById("audio-button");
   const missionStatus = document.getElementById("mission-status");
   const levelKicker = document.getElementById("level-kicker");
   const briefingTitle = document.getElementById("briefing-title");
   const briefingCopy = document.getElementById("briefing-copy");
   const pointerButtons = Array.from(document.querySelectorAll("[data-action]"));
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  let audioContext = null;
+  let audioMuted = false;
+  const activeAudioNodes = new Set();
+  let audioUnavailable = !AudioContextConstructor;
   const motionPreference = typeof window.matchMedia === "function"
     ? window.matchMedia("(prefers-reduced-motion: reduce)")
     : null;
@@ -170,6 +176,83 @@
   let particles = [];
   let levelClock = 0;
 
+  function updateAudioButton() {
+    audioButton.disabled = audioUnavailable;
+    audioButton.textContent = audioUnavailable
+      ? "Sound unavailable"
+      : audioMuted ? "Sound: Off" : "Sound: On";
+    audioButton.setAttribute("aria-pressed", String(audioMuted));
+    audioButton.setAttribute(
+      "aria-label",
+      audioUnavailable
+        ? "Audio cues unavailable; visual feedback remains active"
+        : audioMuted ? "Enable audio cues" : "Mute audio cues"
+    );
+    audioButton.title = audioUnavailable
+      ? "Web Audio is unavailable; visual feedback remains active"
+      : "Audio cues start after input; visual feedback remains when muted";
+  }
+
+  function unlockAudio() {
+    if (audioMuted || audioUnavailable) return;
+    try {
+      if (!audioContext) audioContext = new AudioContextConstructor();
+      if (audioContext.state !== "running") {
+        audioContext.resume().catch(() => {
+          audioUnavailable = true;
+          updateAudioButton();
+        });
+      }
+    } catch (error) {
+      audioUnavailable = true;
+      updateAudioButton();
+    }
+  }
+
+  function stopAudioCues() {
+    if (!audioContext || audioContext.state !== "running") return;
+    activeAudioNodes.forEach((oscillator) => oscillator.stop(audioContext.currentTime));
+    activeAudioNodes.clear();
+  }
+
+  function playCue(kind) {
+    if (audioMuted || audioUnavailable || !audioContext || audioContext.state !== "running") return;
+    const cues = {
+      valid: [
+        { frequency: 660, delay: 0, duration: 0.11, type: "sine" },
+        { frequency: 880, delay: 0.095, duration: 0.13, type: "sine" }
+      ],
+      warning: [
+        { frequency: 330, delay: 0, duration: 0.13, type: "triangle" },
+        { frequency: 247, delay: 0.12, duration: 0.16, type: "triangle" }
+      ],
+      complete: [
+        { frequency: 523, delay: 0, duration: 0.2, type: "triangle" },
+        { frequency: 659, delay: 0.11, duration: 0.2, type: "triangle" },
+        { frequency: 784, delay: 0.22, duration: 0.24, type: "triangle" }
+      ]
+    };
+    const notes = cues[kind];
+    if (!notes) throw new Error(`Unknown rescue audio cue: ${kind}`);
+    const now = audioContext.currentTime;
+    notes.forEach((note) => {
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      const start = now + note.delay;
+      oscillator.type = note.type;
+      oscillator.frequency.setValueAtTime(note.frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.035, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + note.duration);
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.addEventListener("ended", () => activeAudioNodes.delete(oscillator), { once: true });
+      oscillator.start(start);
+      oscillator.stop(start + note.duration + 0.02);
+      activeAudioNodes.add(oscillator);
+    });
+  }
+
   function setAction(action, source, pressed) {
     let sources = actionSources.get(action);
     if (!sources) {
@@ -313,6 +396,7 @@
   function showInvalidTouchdown(reason, pad) {
     const padIndex = pads.indexOf(pad);
     triggerFeedback("invalid", padIndex >= 0 ? landingObjects[padIndex] : helicopter);
+    playCue("warning");
     message = `PICKUP BLOCKED · ${reason}`;
     missionStatus.textContent = "PICKUP BLOCKED";
     briefingTitle.textContent = "Try another approach";
@@ -322,6 +406,7 @@
   function recordMissionResult(result) {
     if (missionResult) return false;
     missionResult = result;
+    playCue(result.outcome === "win" ? "complete" : "warning");
     state = result.state;
     clearHeldInputs();
     missionStatus.textContent = result.status;
@@ -499,6 +584,7 @@
       if (survivorObject.remaining > 0) survivorObject.state = "selected";
     }
     if (pad.type === "rescue" && survivorObject.remaining > 0) {
+      if (safeTouchdown) playCue("valid");
       state = "landed";
       missionStatus.textContent = "ON THE GROUND";
       message = `RESCUE LANDING · HOLD E TO EXTRACT ${survivorObject.remaining}`;
@@ -520,11 +606,13 @@
           message: "ALL SURVIVORS HOME · MISSION COMPLETE"
         });
       } else if (pad.type === "base") {
+        if (safeTouchdown) playCue("valid");
         missionStatus.textContent = "OBJECTIVE INCOMPLETE";
         message = `MISSION INCOMPLETE · ${victory.reason}`;
         briefingTitle.textContent = "Not quite yet";
         briefingCopy.textContent = `${victory.reason}. Lift off and complete the remaining objective before returning to base.`;
       } else {
+        if (safeTouchdown) playCue("valid");
         message = pad.type === "training-floor" ? "SAFE FLOOR LANDING · APPROACH A MARKED RESCUE PAD" : "PAD SECURE · LIFT OFF WHEN READY";
         briefingTitle.textContent = pad.type === "training-floor" ? "Practice landing" : "Rescue pad secure";
         briefingCopy.textContent = pad.type === "training-floor" ? "No damage. Lift off and aim for a marked rescue pad to extract survivors." : "No survivors remain at this site. Lift off and continue to the next marked rescue pad.";
@@ -554,6 +642,7 @@
       extractionProgress = 0;
       survivorObject.remaining -= 1;
       rescued += 1;
+      playCue("valid");
       triggerFeedback("success", survivorObject);
       createBurst(helicopter.x, helicopter.y - 20, "#b8f1c8", 14);
       if (survivorObject.remaining === 0) {
@@ -1153,6 +1242,7 @@
   }
 
   startButton.addEventListener("click", () => {
+    unlockAudio();
     if (state !== "briefing") {
       resetMission();
       startMission();
@@ -1162,7 +1252,14 @@
   });
 
   resetButton.addEventListener("click", resetMission);
+  audioButton.addEventListener("click", () => {
+    audioMuted = !audioMuted;
+    updateAudioButton();
+    if (audioMuted) stopAudioCues();
+    else unlockAudio();
+  });
   nextButton.addEventListener("click", () => {
+    unlockAudio();
     if (currentLevelNumber !== 1 || state !== "complete") return;
     setLevelConfiguration(2);
     startMission();
@@ -1173,6 +1270,7 @@
     const sourceFor = (event) => `pointer:${event.pointerId}`;
     button.addEventListener("pointerdown", (event) => {
       event.preventDefault();
+      unlockAudio();
       if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
       setAction(action, sourceFor(event), true);
     });
@@ -1183,6 +1281,7 @@
   });
 
   canvas.addEventListener("pointerup", (event) => {
+    unlockAudio();
     const point = canvasPoint(event);
     const survivorIndex = survivorObjects.findIndex((object) => containsPoint(object, point));
     const index = survivorIndex >= 0
@@ -1199,15 +1298,20 @@
   window.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
     if (key === "r") {
+      unlockAudio();
       resetMission();
       return;
     }
     const action = KEY_ACTIONS.get(key);
     if (action) {
+      if (!event.repeat) unlockAudio();
       event.preventDefault();
       setAction(action, `key:${key}`, true);
     }
-    if (state === "briefing" && (key === " " || key === "enter")) startMission();
+    if (state === "briefing" && (key === " " || key === "enter")) {
+      unlockAudio();
+      startMission();
+    }
   });
 
   window.addEventListener("keyup", (event) => {
@@ -1218,6 +1322,7 @@
 
   window.addEventListener("blur", clearHeldInputs);
 
+  updateAudioButton();
   draw();
   window.requestAnimationFrame(frame);
 })();
