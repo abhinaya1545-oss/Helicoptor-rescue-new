@@ -115,3 +115,18 @@ The full winning routes and timeout case were replayed against the actual game
 keyboard handlers and 60 Hz update function in Node. Landing-failure cases set
 the approach position and velocity in the test harness, then exercised the
 normal collision and extraction rules.
+
+## Touchdown and extraction feedback
+
+Accepted touchdown triggers a green outline using the landing pad's exact
+collision rectangle. Each survivor pickup triggers the same success cue on the
+survivor group's collision circle. Rejected off-pad and fast touchdowns show a
+red crossed outline on the attempted collider and retain the specific
+`PICKUP BLOCKED` reason; no survivor is credited. Feedback follows the live
+object, so it remains aligned with a moving Level 2 deck. With
+`prefers-reduced-motion: reduce`, outlines remain static and extraction
+particles are skipped.
+
+The interaction smoke test verified a safe pad outline at 96×24, a survivor
+outline at radius 28 after extraction, off-pad and horizontal-speed invalid
+cues, zero pickup credit for invalid contact, and reset clearing the cue.

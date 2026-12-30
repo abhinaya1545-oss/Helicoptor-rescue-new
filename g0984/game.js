@@ -11,6 +11,21 @@
   const briefingTitle = document.getElementById("briefing-title");
   const briefingCopy = document.getElementById("briefing-copy");
   const pointerButtons = Array.from(document.querySelectorAll("[data-action]"));
+  const motionPreference = typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+  let prefersReducedMotion = motionPreference ? motionPreference.matches : false;
+
+  if (motionPreference) {
+    const updateMotionPreference = (event) => {
+      prefersReducedMotion = event.matches;
+    };
+    if (typeof motionPreference.addEventListener === "function") {
+      motionPreference.addEventListener("change", updateMotionPreference);
+    } else if (typeof motionPreference.addListener === "function") {
+      motionPreference.addListener(updateMotionPreference);
+    }
+  }
 
   if (!ctx) {
     throw new Error("Highwater could not initialize its 2D canvas.");
@@ -147,6 +162,7 @@
   let waypointIndex = 1;
   let firstHintActive = false;
   let missionResult = null;
+  let feedback = null;
   let message = "Click Start Rescue when ready";
   let previousTime = 0;
   let lastFrameTime = 0;
@@ -279,6 +295,30 @@
     };
   }
 
+  function triggerFeedback(kind, object) {
+    feedback = {
+      kind,
+      target: object,
+      elapsed: 0,
+      duration: 0.75
+    };
+  }
+
+  function updateFeedback(dt) {
+    if (!feedback) return;
+    feedback.elapsed += dt;
+    if (feedback.elapsed >= feedback.duration) feedback = null;
+  }
+
+  function showInvalidTouchdown(reason, pad) {
+    const padIndex = pads.indexOf(pad);
+    triggerFeedback("invalid", padIndex >= 0 ? landingObjects[padIndex] : helicopter);
+    message = `PICKUP BLOCKED · ${reason}`;
+    missionStatus.textContent = "PICKUP BLOCKED";
+    briefingTitle.textContent = "Try another approach";
+    briefingCopy.textContent = `Touch down inside a marked pad under ${MAX_LANDING_HORIZONTAL_SPEED} horizontal and ${MAX_LANDING_VERTICAL_SPEED} vertical px/s.`;
+  }
+
   function recordMissionResult(result) {
     if (missionResult) return false;
     missionResult = result;
@@ -359,6 +399,7 @@
     missionElapsed = 0;
     extractionProgress = 0;
     missionResult = null;
+    feedback = null;
     activePad = pads[0];
     waypointIndex = 1;
     firstHintActive = false;
@@ -452,6 +493,7 @@
     extractionProgress = 0;
     const padIndex = pads.indexOf(pad);
     const survivorObject = padIndex >= 0 ? survivorObjects[padIndex] : null;
+    if (safeTouchdown && padIndex >= 0) triggerFeedback("success", landingObjects[padIndex]);
     if (padIndex >= 0) {
       landingObjects[padIndex].state = survivorObject.remaining > 0 ? "selected" : "completed";
       if (survivorObject.remaining > 0) survivorObject.state = "selected";
@@ -512,6 +554,7 @@
       extractionProgress = 0;
       survivorObject.remaining -= 1;
       rescued += 1;
+      triggerFeedback("success", survivorObject);
       createBurst(helicopter.x, helicopter.y - 20, "#b8f1c8", 14);
       if (survivorObject.remaining === 0) {
         survivorObject.state = "completed";
@@ -530,6 +573,7 @@
   function update(dt) {
     windPhase += dt;
     helicopter.rotor += dt * (helicopter.grounded ? 11 : 28);
+    updateFeedback(dt);
     updateParticles(dt);
     if (state === "flying" || state === "landed") {
       missionElapsed += dt;
@@ -595,15 +639,18 @@
         land(pad, true);
       } else if (TRAINING_MODE) {
         land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 }, false);
-        message = `PICKUP BLOCKED · ${failure}`;
-        briefingTitle.textContent = "Try another approach";
-        briefingCopy.textContent = `Land on a marked rescue pad under ${MAX_LANDING_HORIZONTAL_SPEED} horizontal and ${MAX_LANDING_VERTICAL_SPEED} vertical speed.`;
+        showInvalidTouchdown(failure, pad);
       } else {
         crash();
       }
     } else if (newBottom > ground + 8) {
       if (TRAINING_MODE) {
+        const pad = padAtTouchdown();
+        const padIndex = pads.indexOf(pad);
+        const platformSpeed = padIndex < 0 ? 0 : padVelocities[padIndex];
+        const failure = touchdownFailure(pad, helicopter.vx - platformSpeed, helicopter.vy) || "DESCENT SPEED";
         land({ x: helicopter.x, name: "TRAINING FLOOR", type: "training-floor", people: 0 }, false);
+        showInvalidTouchdown(failure, pad);
       } else {
         crash();
       }
@@ -616,6 +663,7 @@
   }
 
   function createBurst(x, y, color, count) {
+    if (prefersReducedMotion) return;
     for (let i = 0; i < count; i += 1) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 25 + Math.random() * 100;
@@ -992,6 +1040,46 @@
     ctx.textAlign = "left";
   }
 
+  function drawFeedback() {
+    if (!feedback) return;
+    const { position, shape } = feedback.target;
+    const pulse = prefersReducedMotion
+      ? 0.5
+      : 0.5 + Math.sin(feedback.elapsed / feedback.duration * Math.PI * 4) * 0.5;
+    ctx.save();
+    ctx.globalAlpha = prefersReducedMotion ? 1 : 0.72 + pulse * 0.28;
+    ctx.strokeStyle = feedback.kind === "success" ? "#a9f0c4" : "#ff716b";
+    ctx.lineWidth = prefersReducedMotion ? 3 : 2 + pulse * 2;
+    ctx.shadowColor = feedback.kind === "success" ? "#8ff0b2" : "#ff665f";
+    ctx.shadowBlur = prefersReducedMotion ? 0 : 4 + pulse * 9;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (shape.type === "circle") {
+      ctx.arc(position.x, position.y, shape.radius, 0, Math.PI * 2);
+    } else {
+      ctx.rect(
+        position.x - shape.width / 2,
+        position.y - shape.height / 2,
+        shape.width,
+        shape.height
+      );
+    }
+    ctx.stroke();
+
+    if (feedback.kind === "invalid") {
+      const halfWidth = shape.type === "circle" ? shape.radius * 0.42 : shape.width * 0.32;
+      const halfHeight = shape.type === "circle" ? shape.radius * 0.42 : shape.height * 0.28;
+      ctx.lineWidth = prefersReducedMotion ? 2 : 1.5 + pulse;
+      ctx.beginPath();
+      ctx.moveTo(position.x - halfWidth, position.y - halfHeight);
+      ctx.lineTo(position.x + halfWidth, position.y + halfHeight);
+      ctx.moveTo(position.x + halfWidth, position.y - halfHeight);
+      ctx.lineTo(position.x - halfWidth, position.y + halfHeight);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawMissionMessage() {
     const width = Math.min(580, Math.max(290, ctx.measureText(message).width + 44));
     const x = (WIDTH - width) / 2;
@@ -1040,6 +1128,7 @@
     drawProgress();
     drawParticles();
     drawHelicopter();
+    drawFeedback();
     drawFirstHint();
     drawMissionMessage();
   }
