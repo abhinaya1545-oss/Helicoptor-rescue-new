@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#102a36">
+    <title>Highwater — Rescue Flight</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="wordmark" href="#" aria-label="Highwater rescue flight">
+          <span class="mark" aria-hidden="true">H</span>
+          <span><small>COASTAL RESPONSE UNIT</small><strong>HIGHWATER</strong></span>
+        </a>
+        <div class="dispatch"><span class="signal" aria-hidden="true"></span> FIELD DISPATCH <b>04</b><i>/</i> NORTH DELTA</div>
+      </header>
+
+      <section class="mission">
+        <div class="mission-heading">
+          <div>
+            <p class="kicker">ACTIVE MISSION <span>·</span> FLOOD RESPONSE</p>
+            <h1>Reach them. <em>Bring them home.</em></h1>
+          </div>
+          <div class="status-tag"><span class="status-dot"></span><span id="mission-status">AWAITING PILOT</span></div>
+        </div>
+
+        <div class="screen" aria-label="Rescue flight game">
+          <canvas id="flight" width="960" height="600" aria-label="Side view of a helicopter rescue flight">
+            Your browser does not support HTML canvas.
+          </canvas>
+        </div>
+
+        <div class="mission-footer">
+          <div class="briefing">
+            <span class="briefing-icon" aria-hidden="true">✚</span>
+            <p><strong id="briefing-title">Pilot briefing</strong><span id="briefing-copy">Land gently on a marked island. Hold E to bring survivors aboard, then return to the red base pad.</span></p>
+          </div>
+          <div class="actions">
+            <button class="button button-start" id="start-button" type="button">Start rescue <span aria-hidden="true">↗</span></button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="controls">
+        <span><kbd>←</kbd><kbd>→</kbd> steer <span class="sep">/</span> <kbd>↑</kbd> lift <span class="sep">/</span> <kbd>↓</kbd> descend</span>
+        <span><kbd>E</kbd> hold to extract <span class="sep">·</span> LAND SLOWLY TO AVOID DAMAGE</span>
+      </footer>
+    </main>
+    <script src="game.js"></script>
+  </body>
+</html>
