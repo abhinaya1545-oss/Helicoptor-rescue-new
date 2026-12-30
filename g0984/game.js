@@ -59,7 +59,7 @@
       kicker: "LEVEL 2 · TIMED MOVING DECKS",
       constraints: LEVEL_TWO_CONSTRAINTS,
       showFirstHint: false,
-      briefing: `Rescue all four survivors from the shifting decks and return to base before the ${LEVEL_TWO_CONSTRAINTS.countdownSeconds}-second countdown expires.`,
+      briefing: `Rescue all four survivors from shifting decks within ${LEVEL_TWO_CONSTRAINTS.countdownSeconds} seconds. Watch for the gust warning, counter the active crosswind, and use recovery windows to land.`,
       pads: [
         { x: 92, name: "BASE", type: "base", people: 0 },
         { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
@@ -262,10 +262,10 @@
     const cycleLength = challenger.warningSeconds + challenger.activeSeconds + challenger.recoverySeconds;
     const cycleTime = missionElapsed % cycleLength;
     const direction = Math.floor(missionElapsed / cycleLength) % 2 === 0 ? 1 : -1;
-    if (cycleTime < challenger.warningSeconds) {
+    if (cycleTime < challenger.warningSeconds - 1e-6) {
       return { phase: "warning", secondsRemaining: challenger.warningSeconds - cycleTime, direction };
     }
-    if (cycleTime < challenger.warningSeconds + challenger.activeSeconds) {
+    if (cycleTime < challenger.warningSeconds + challenger.activeSeconds - 1e-6) {
       return {
         phase: "active",
         secondsRemaining: challenger.warningSeconds + challenger.activeSeconds - cycleTime,

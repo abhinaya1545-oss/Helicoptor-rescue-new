@@ -42,30 +42,41 @@ The Level 1 completion state showed all four survivors aboard, exposed
 
 Level 2's additional rules are stored separately from Level 1 in
 `LEVEL_TWO_CONSTRAINTS`: a 60-second countdown and three horizontal moving-deck
-tracks. The base stays fixed. The deck positions and survivor markers shift
-together; a landed helicopter rides its deck. The existing `E` hold-to-extract
-action is unchanged. Pickup still requires a valid marked-pad landing with the
-helicopter fully inside the current pad bounds and a safe touchdown speed
-relative to that deck (under 82 px/s horizontally and 75 px/s vertically).
-Invalid contact reports why pickup is blocked.
+tracks, plus a repeating crosswind challenger: 2.5 seconds of warning, 1.5
+seconds of active gust, and a 4-second recovery window. Active gusts add 105
+px/s² of lateral acceleration, alternating direction each cycle. The base
+stays fixed. Decks and survivor markers shift together; a landed helicopter
+rides its deck. The existing `E` hold-to-extract action is unchanged. Pickup
+still requires a valid marked-pad landing with the helicopter fully inside the
+current pad bounds and a safe touchdown speed relative to that deck (under 82
+px/s horizontally and 75 px/s vertically). Invalid contact reports why pickup
+is blocked.
 
 The Next button appeared only after the Level 1 win. Entering Level 2 reset
 held keys, extraction progress, particles, timer, and stage phase.
 
 | Leg | Flight input frames | Landing | Extraction input | Result |
 | --- | ---: | --- | ---: | --- |
-| Rescue A | 252 | Safe moving-deck landing at x=315.34 | Hold `E`, 69 frames | 1/4 rescued |
-| Rescue B | 262 | Safe moving-deck landing at x=582.85 | Hold `E`, 138 frames | 3/4 rescued |
-| Rescue C | 254 | Safe moving-deck landing at x=822.14 | Hold `E`, 69 frames | 4/4 rescued |
-| Return to base | 406 | Safe landing at x=89.39 | — | `MISSION COMPLETE` at 24.3 seconds |
+| Rescue A | 252 | Safe moving-deck landing at x=328.78 | Hold `E`, 69 frames | 1/4 rescued |
+| Rescue B | 257 | Safe moving-deck landing at x=585.08 | Hold `E`, 138 frames | 3/4 rescued |
+| Rescue C | 257 | Safe moving-deck landing at x=822.89 | Hold `E`, 69 frames | 4/4 rescued |
+| Return to base | 448 | Safe landing at x=89.27 | — | `MISSION COMPLETE` at 25.02 seconds |
 
-Two incorrect-approach cases verified the new constraints. At one second into
+Warning, active, and recovery were exercised at 2.45, 2.51, and 4.01 seconds.
+Holding left produced horizontal velocities of -9.32, -1.77, and -3.83 px/s,
+respectively: the active rightward gust opposed the input, while the recovery
+window restored normal steering. The canvas showed `GUST WARNING`,
+`CROSSWIND ACTIVE`, and `RECOVERY WINDOW` for those phases.
+
+Two incorrect-approach cases verified the landing gate. At one second into
 Level 2, the old fixed Rescue A target x=350 was left behind by its deck at
 x=382.96; touchdown showed `PICKUP BLOCKED · OUTSIDE MARKED PAD`, and holding
 `E` credited nobody. A touchdown at the moving deck with 100 px/s relative
 horizontal speed showed `PICKUP BLOCKED · HORIZONTAL SPEED`, also without
-crediting survivors. Letting the timer run out produced `TIME EXPIRED` at
-60 seconds, and Retry restored Level 2's initial layout and timer.
+crediting survivors. Reset during the active-gust phase restored the opening
+helicopter and deck positions, all four survivors, 0 elapsed time, cleared
+inputs, and the initial warning. Letting the timer run out produced
+`TIME EXPIRED` at 60 seconds; Retry restored the same Level 2 opening state.
 
 The full winning routes and timeout case were replayed against the actual game
 keyboard handlers and 60 Hz update function in Node. Landing-failure cases set
