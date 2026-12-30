@@ -99,6 +99,7 @@
   const sceneObjects = [helicopter, ...landingObjects, ...survivorObjects];
   let state = "briefing";
   let rescued = 0;
+  let missionElapsed = 0;
   let extractionProgress = 0;
   let activePad = pads[0];
   let waypointIndex = 1;
@@ -187,6 +188,7 @@
     clearHeldInputs();
     state = "briefing";
     rescued = 0;
+    missionElapsed = 0;
     extractionProgress = 0;
     activePad = pads[0];
     waypointIndex = 1;
@@ -330,6 +332,7 @@
     windPhase += dt;
     helicopter.rotor += dt * (helicopter.grounded ? 11 : 28);
     updateParticles(dt);
+    if (state === "flying" || state === "landed") missionElapsed += dt;
     if (state !== "flying" && state !== "landed") return;
     extract(dt);
     if (state !== "flying" && state !== "landed") return;
@@ -659,41 +662,51 @@
     const y = 25;
     ctx.fillStyle = "rgba(13, 37, 42, 0.73)";
     ctx.beginPath();
-    ctx.roundRect(x, y, 208, 68, 9);
+    ctx.roundRect(x, y, 220, 74, 9);
     ctx.fill();
     ctx.fillStyle = "#e8f0df";
     ctx.font = "bold 10px Consolas, monospace";
-    ctx.fillText("SURVIVORS", x + 13, y + 19);
+    ctx.fillText("LEVEL 1 · RESCUE", x + 13, y + 19);
     ctx.fillStyle = "#a2b9a9";
     ctx.font = "9px Consolas, monospace";
-    ctx.fillText("ABOARD", x + 13, y + 41);
+    ctx.fillText("SAVED", x + 13, y + 41);
     ctx.fillStyle = "#e8c67e";
     ctx.font = "bold 16px 'Segoe UI', sans-serif";
-    ctx.fillText(`${rescued} / ${totalSurvivors()}`, x + 73, y + 44);
+    ctx.fillText(`${rescued} / ${totalSurvivors()}`, x + 59, y + 44);
 
     for (let i = 0; i < totalSurvivors(); i += 1) {
+      const markerX = x + 142 + i * 14;
+      ctx.fillStyle = i < rescued ? "#a5e3b1" : "rgba(224, 235, 214, 0.18)";
       ctx.beginPath();
-      ctx.arc(x + 157 + (i % 4) * 11, y + 31 + Math.floor(i / 4) * 11, 3.4, 0, Math.PI * 2);
-      ctx.fillStyle = i < rescued ? "#a5e3b1" : "rgba(224, 235, 214, 0.28)";
+      ctx.arc(markerX, y + 39, 4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = i < rescued ? "#d2f3b3" : "rgba(224, 235, 214, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
+
+    const elapsed = Math.floor(missionElapsed);
+    const elapsedLabel = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
+    ctx.fillStyle = "#a2b9a9";
+    ctx.font = "9px Consolas, monospace";
+    ctx.fillText("TIME", x + 13, y + 62);
+    ctx.fillStyle = "#dce9d7";
+    ctx.font = "bold 11px Consolas, monospace";
+    ctx.fillText(elapsedLabel, x + 59, y + 62);
+
     ctx.fillStyle = "rgba(13, 37, 42, 0.67)";
     ctx.beginPath();
-    ctx.roundRect(WIDTH - 238, y, 213, 47, 9);
+    ctx.roundRect(WIDTH - 250, y, 225, 66, 9);
     ctx.fill();
     ctx.fillStyle = "#b5caba";
-    ctx.font = "9px Consolas, monospace";
+    ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "left";
-    ctx.fillText("LEVEL 1 · TOUCHDOWN", WIDTH - 208, y + 18);
+    ctx.fillText("SAFE LANDING", WIDTH - 237, y + 18);
     ctx.fillStyle = "#f0d98f";
-    ctx.textAlign = "right";
-    ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED}px/s · V < ${MAX_LANDING_VERTICAL_SPEED}px/s`, WIDTH - 39, y + 37);
-    ctx.strokeStyle = "rgba(222, 237, 220, 0.24)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(WIDTH - 208, y + 25);
-    ctx.lineTo(WIDTH - 42, y + 25);
-    ctx.stroke();
+    ctx.font = "8px Consolas, monospace";
+    ctx.fillText(`PAD · H < ${MAX_LANDING_HORIZONTAL_SPEED} · V < ${MAX_LANDING_VERTICAL_SPEED} px/s`, WIDTH - 237, y + 37);
+    ctx.fillStyle = "#a9dfb1";
+    ctx.fillText("HOLD E · EXTRACT", WIDTH - 237, y + 54);
     ctx.textAlign = "left";
   }
 
