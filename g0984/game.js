@@ -25,21 +25,6 @@
   const MAX_LANDING_HORIZONTAL_SPEED = 82;
   const MAX_LANDING_VERTICAL_SPEED = 75;
   const TRAINING_MODE = true;
-  const LEVEL_TWO_CONSTRAINTS = {
-    countdownSeconds: 60,
-    challenger: {
-      warningSeconds: 2.5,
-      activeSeconds: 1.5,
-      recoverySeconds: 4,
-      windAcceleration: 105
-    },
-    movingTracks: [
-      null,
-      { amplitude: 38, speed: 1.05, phase: 0 },
-      { amplitude: 46, speed: 0.82, phase: 2.1 },
-      { amplitude: 34, speed: 1.18, phase: 4.2 }
-    ]
-  };
   const LEVEL_CONFIGS = {
     1: {
       title: "LEVEL 1 · UNTIMED RESCUE",
@@ -57,9 +42,23 @@
     2: {
       title: "LEVEL 2 · DRIFTING DECKS",
       kicker: "LEVEL 2 · TIMED MOVING DECKS",
-      constraints: LEVEL_TWO_CONSTRAINTS,
+      constraints: {
+        countdownSeconds: 42,
+        challenger: {
+          warningSeconds: 2.5,
+          activeSeconds: 1.5,
+          recoverySeconds: 4,
+          windAcceleration: 105
+        },
+        movingTracks: [
+          null,
+          { amplitude: 38, speed: 1.05, phase: 0 },
+          { amplitude: 46, speed: 0.82, phase: 2.1 },
+          { amplitude: 34, speed: 1.18, phase: 4.2 }
+        ]
+      },
       showFirstHint: false,
-      briefing: `Rescue all four survivors from shifting decks within ${LEVEL_TWO_CONSTRAINTS.countdownSeconds} seconds. Watch for the gust warning, counter the active crosswind, and use recovery windows to land.`,
+      briefing: "Rescue all four survivors from shifting decks before the countdown expires. Watch for the gust warning, counter the active crosswind, and use recovery windows to land.",
       pads: [
         { x: 92, name: "BASE", type: "base", people: 0 },
         { x: 350, name: "RESCUE A", type: "rescue", people: 1 },

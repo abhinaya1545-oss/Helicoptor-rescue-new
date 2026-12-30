@@ -40,8 +40,8 @@ The Level 1 completion state showed all four survivors aboard, exposed
 
 ## Level 2 rules and verification
 
-Level 2's additional rules are stored separately from Level 1 in
-`LEVEL_TWO_CONSTRAINTS`: a 60-second countdown and three horizontal moving-deck
+Level 2's additional rules are stored in `LEVEL_CONFIGS[2].constraints`, separate
+from Level 1: a 42-second countdown and three horizontal moving-deck
 tracks, plus a repeating crosswind challenger: 2.5 seconds of warning, 1.5
 seconds of active gust, and a 4-second recovery window. Active gusts add 105
 px/s² of lateral acceleration, alternating direction each cycle. The base
@@ -76,7 +76,23 @@ horizontal speed showed `PICKUP BLOCKED · HORIZONTAL SPEED`, also without
 crediting survivors. Reset during the active-gust phase restored the opening
 helicopter and deck positions, all four survivors, 0 elapsed time, cleared
 inputs, and the initial warning. Letting the timer run out produced
-`TIME EXPIRED` at 60 seconds; Retry restored the same Level 2 opening state.
+`TIME EXPIRED` at the configured deadline; Retry restored the same Level 2
+opening state.
+
+## Timing tune
+
+Only the Level 2 countdown was changed; moving-deck tracks, gust intervals,
+wind force, controls, and the route stayed fixed. The same 60 Hz input replay
+was run clean and with a 10-second delay before takeoff:
+
+| Countdown | Clean result | 10-second delayed result |
+| ---: | --- | --- |
+| 60 seconds | Win at 25.02s | Win at 33.70s |
+| 45 seconds | Win at 25.02s | Win at 33.70s |
+| 42 seconds (final) | Win at 25.02s | Win at 33.70s |
+
+The final 42-second setting leaves 16.98 seconds on the clean run and 8.30
+seconds on the delayed run while keeping a repeatable win.
 
 The full winning routes and timeout case were replayed against the actual game
 keyboard handlers and 60 Hz update function in Node. Landing-failure cases set
