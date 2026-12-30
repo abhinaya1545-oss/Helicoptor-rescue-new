@@ -130,3 +130,19 @@ particles are skipped.
 The interaction smoke test verified a safe pad outline at 96×24, a survivor
 outline at radius 28 after extraction, off-pad and horizontal-speed invalid
 cues, zero pickup credit for invalid contact, and reset clearing the cue.
+
+## Web Audio cues
+
+Short, synthesized Web Audio patterns distinguish accepted landings/extractions,
+warnings, and mission completion. AudioContext is created or resumed only from
+a user input; unsupported or blocked audio leaves the visual cues active. The
+sound toggle mutes immediately, including tones already scheduled. A live cue
+readout mirrors the event and mute state; the canvas retains its landing,
+wind-warning, and completion messages and outlines.
+
+The Node functional harness completed an extraction and victory while muted:
+no audio context or tones were created, and the readout showed the muted
+completion message. The audible mock verified the Level 2 gust warning,
+accepted-action, blocked-touchdown, and completion patterns (2, 2, 2, and 3
+tones), then confirmed mute stopped the nine scheduled tones. It also checked
+audio stayed uninitialized before the first user click.

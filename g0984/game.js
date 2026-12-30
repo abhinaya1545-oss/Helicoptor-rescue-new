@@ -289,7 +289,10 @@
   function playCue(kind, label, detail) {
     announceCue(label, detail);
     if (audioMuted || !audioReady) {
-      if (!audioMuted && audioResumePending) pendingAudioCues.push(kind);
+      if (!audioMuted && audioResumePending) {
+        if (pendingAudioCues.length === 3) pendingAudioCues.shift();
+        pendingAudioCues.push(kind);
+      }
       return;
     }
     playTonePattern(kind);
