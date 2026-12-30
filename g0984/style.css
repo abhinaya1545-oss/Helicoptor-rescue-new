@@ -263,6 +263,24 @@ canvas {
   margin-left: 9px;
 }
 
+.actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.button-reset {
+  border-color: rgba(165, 196, 177, 0.24);
+  background: rgba(20, 45, 50, 0.76);
+  color: #b7c9bd;
+}
+
+.button-reset:hover {
+  border-color: rgba(174, 218, 180, 0.44);
+  background: rgba(37, 69, 68, 0.88);
+}
+
 .controls {
   gap: 12px;
   border-top: 1px solid rgba(159, 188, 171, 0.12);

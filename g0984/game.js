@@ -4,6 +4,7 @@
   const canvas = document.getElementById("flight");
   const ctx = canvas.getContext("2d");
   const startButton = document.getElementById("start-button");
+  const resetButton = document.getElementById("reset-button");
   const missionStatus = document.getElementById("mission-status");
   const briefingTitle = document.getElementById("briefing-title");
   const briefingCopy = document.getElementById("briefing-copy");
@@ -19,6 +20,24 @@
   const GRAVITY = 250;
   const PAD_WIDTH = 96;
   const TRAINING_MODE = true;
+
+  function makeInteractiveObject(id, position, shape, state, remaining) {
+    const resetValue = {
+      position: { ...position },
+      shape: { ...shape },
+      state,
+      remaining
+    };
+    return {
+      id,
+      position: { ...position },
+      shape: { ...shape },
+      state,
+      remaining,
+      resetValue
+    };
+  }
+
   const pads = [
     { x: 92, name: "BASE", type: "base", people: 0 },
     { x: 350, name: "RESCUE A", type: "rescue", people: 1 },
@@ -27,9 +46,47 @@
   ];
 
   const keys = new Set();
-  const survivors = pads.map((pad) => pad.people);
+  const landingObjects = pads.map((pad, index) => makeInteractiveObject(
+    `landing-${pad.name.toLowerCase().replace(" ", "-")}`,
+    { x: pad.x, y: groundAt(pad.x) - 16 },
+    { type: "rectangle", width: PAD_WIDTH, height: 80 },
+    index === 1 ? "selected" : "idle",
+    0
+  ));
+  const survivorObjects = pads.map((pad, index) => makeInteractiveObject(
+    `survivors-${pad.name.toLowerCase().replace(" ", "-")}`,
+    { x: pad.x, y: groundAt(pad.x) - 18 },
+    { type: "circle", radius: 28 },
+    pad.people === 0 ? "completed" : index === 1 ? "selected" : "idle",
+    pad.people
+  ));
+  function makeHelicopterObject() {
+    const object = makeInteractiveObject(
+      "rescue-helicopter",
+      { x: pads[0].x, y: groundAt(pads[0].x) - HELI_BOTTOM_OFFSET },
+      { type: "helicopter", width: 56, height: 30 },
+      "idle",
+      0
+    );
+    Object.defineProperties(object, {
+      x: {
+        enumerable: true,
+        get() { return this.position.x; },
+        set(value) { this.position.x = value; }
+      },
+      y: {
+        enumerable: true,
+        get() { return this.position.y; },
+        set(value) { this.position.y = value; }
+      }
+    });
+    Object.assign(object, { vx: 0, vy: 0, grounded: true, rotor: 0 });
+    object.resetValue.motion = { vx: 0, vy: 0, grounded: true, rotor: 0 };
+    return object;
+  }
+  let helicopter = makeHelicopterObject();
+  const sceneObjects = [helicopter, ...landingObjects, ...survivorObjects];
   let state = "briefing";
-  let helicopter = { x: pads[0].x, y: groundAt(pads[0].x) - HELI_BOTTOM_OFFSET, vx: 0, vy: 0, grounded: true, rotor: 0 };
   let rescued = 0;
   let extractionProgress = 0;
   let activePad = pads[0];
@@ -46,13 +103,10 @@
   }
 
   function startMission() {
-    if (state === "flying" || state === "landed") {
-      resetMission();
-      return;
-    }
     resetMission();
     state = "flying";
     helicopter.grounded = true;
+    helicopter.state = "selected";
     firstHintActive = true;
     message = "Lift off · land gently beside the marked survivors";
     missionStatus.textContent = "AIRBORNE";
@@ -61,11 +115,32 @@
     startButton.textContent = "Restart mission";
   }
 
+  function restoreInteractiveObjects() {
+    sceneObjects.forEach((object) => {
+      const resetValue = object.resetValue;
+      object.position = { ...resetValue.position };
+      object.shape = { ...resetValue.shape };
+      object.state = resetValue.state;
+      object.remaining = resetValue.remaining;
+      if (object === helicopter) Object.assign(object, resetValue.motion);
+    });
+  }
+
+  function setWaypoint(index) {
+    waypointIndex = index;
+    landingObjects.forEach((object, objectIndex) => {
+      if (object.state !== "completed") object.state = objectIndex === index ? "selected" : "idle";
+    });
+    survivorObjects.forEach((object, objectIndex) => {
+      if (object.remaining > 0) object.state = objectIndex === index ? "selected" : "idle";
+    });
+  }
+
   function resetMission() {
+    restoreInteractiveObjects();
+    keys.clear();
     state = "briefing";
-    helicopter = { x: pads[0].x, y: groundAt(pads[0].x) - HELI_BOTTOM_OFFSET, vx: 0, vy: 0, grounded: true, rotor: 0 };
     rescued = 0;
-    for (let i = 0; i < pads.length; i += 1) survivors[i] = pads[i].people;
     extractionProgress = 0;
     activePad = pads[0];
     waypointIndex = 1;
@@ -79,14 +154,22 @@
   }
 
   function nearestPad(x) {
-    let closest = null;
-    for (const pad of pads) {
-      if (Math.abs(x - pad.x) <= PAD_WIDTH / 2 - 5) {
-        closest = pad;
-        break;
-      }
+    const index = landingObjects.findIndex((object) =>
+      Math.abs(x - object.position.x) <= object.shape.width / 2 - 5
+    );
+    return index < 0 ? null : pads[index];
+  }
+
+  function containsPoint(object, point) {
+    const { x, y } = object.position;
+    if (object.shape.type === "rectangle") {
+      return Math.abs(point.x - x) <= object.shape.width / 2 &&
+        Math.abs(point.y - y) <= object.shape.height / 2;
     }
-    return closest;
+    if (object.shape.type === "circle") {
+      return Math.hypot(point.x - x, point.y - y) <= object.shape.radius;
+    }
+    return false;
   }
 
   function crash() {
@@ -107,19 +190,28 @@
     helicopter.y = groundAt(helicopter.x) - HELI_BOTTOM_OFFSET;
     helicopter.vx = 0;
     helicopter.vy = 0;
+    helicopter.state = "idle";
     activePad = pad;
     extractionProgress = 0;
-    if (pad.type === "rescue" && survivors[pads.indexOf(pad)] > 0) {
+    const padIndex = pads.indexOf(pad);
+    const survivorObject = padIndex >= 0 ? survivorObjects[padIndex] : null;
+    if (padIndex >= 0) {
+      landingObjects[padIndex].state = survivorObject.remaining > 0 ? "selected" : "completed";
+      if (survivorObject.remaining > 0) survivorObject.state = "selected";
+    }
+    if (pad.type === "rescue" && survivorObject.remaining > 0) {
       state = "landed";
       missionStatus.textContent = "ON THE GROUND";
-      message = `ISLAND LANDING · HOLD E TO EXTRACT ${survivors[pads.indexOf(pad)]}`;
-      briefingTitle.textContent = `${survivors[pads.indexOf(pad)]} survivor${survivors[pads.indexOf(pad)] > 1 ? "s" : ""} waiting`;
+      message = `RESCUE LANDING · HOLD E TO EXTRACT ${survivorObject.remaining}`;
+      briefingTitle.textContent = `${survivorObject.remaining} survivor${survivorObject.remaining > 1 ? "s" : ""} waiting`;
       briefingCopy.textContent = "Keep the helicopter settled and hold E to bring everyone aboard. Lift off with ↑ when ready.";
     } else {
       state = "landed";
       missionStatus.textContent = pad.type === "base" && rescued === totalSurvivors() ? "MISSION COMPLETE" : "ON THE GROUND";
       if (pad.type === "base" && rescued === totalSurvivors()) {
         state = "complete";
+        helicopter.state = "completed";
+        landingObjects[padIndex].state = "completed";
         message = "ALL SURVIVORS HOME · MISSION COMPLETE";
         briefingTitle.textContent = "Everyone is safe";
         briefingCopy.textContent = "Rescue complete. You brought every survivor back to the coastal response base.";
@@ -146,21 +238,24 @@
       return;
     }
     const padIndex = pads.indexOf(activePad);
-    if (survivors[padIndex] <= 0) return;
+    const survivorObject = survivorObjects[padIndex];
+    if (survivorObject.remaining <= 0) return;
     extractionProgress += dt;
     if (extractionProgress >= 1.15) {
       extractionProgress = 0;
-      survivors[padIndex] -= 1;
+      survivorObject.remaining -= 1;
       rescued += 1;
       createBurst(helicopter.x, helicopter.y - 20, "#b8f1c8", 14);
-      if (survivors[padIndex] === 0) {
+      if (survivorObject.remaining === 0) {
+        survivorObject.state = "completed";
+        landingObjects[padIndex].state = "completed";
         message = `SURVIVORS SECURE · ${rescued} / ${totalSurvivors()} ABOARD`;
         briefingTitle.textContent = "Site cleared";
         briefingCopy.textContent = "Everyone here is aboard. Lift off and follow the flare to the next rescue bay.";
         missionStatus.textContent = "SITE CLEARED";
       } else {
-        message = `EXTRACTING · ${survivors[padIndex]} REMAIN`;
-        briefingTitle.textContent = `${survivors[padIndex]} survivor${survivors[padIndex] > 1 ? "s" : ""} still waiting`;
+        message = `EXTRACTING · ${survivorObject.remaining} REMAIN`;
+        briefingTitle.textContent = `${survivorObject.remaining} survivor${survivorObject.remaining > 1 ? "s" : ""} still waiting`;
       }
     }
   }
@@ -178,6 +273,7 @@
         helicopter.grounded = false;
         helicopter.vy = -118;
         helicopter.vx *= 0.5;
+        helicopter.state = "selected";
         firstHintActive = false;
         state = "flying";
         missionStatus.textContent = "AIRBORNE";
@@ -338,56 +434,72 @@
   }
 
   function drawPad(pad, index) {
-    const y = groundAt(pad.x);
+    const landingObject = landingObjects[index];
+    const survivorObject = survivorObjects[index];
+    const padX = landingObject.position.x;
+    const survivorX = survivorObject.position.x;
+    const y = landingObject.position.y + 16;
+    const survivorY = survivorObject.position.y;
     const isBase = pad.type === "base";
-    const hasSurvivors = survivors[index] > 0;
+    const hasSurvivors = survivorObject.remaining > 0;
+    const selected = landingObject.state === "selected" || survivorObject.state === "selected";
+    const completed = landingObject.state === "completed" || survivorObject.state === "completed";
     if (waypointIndex === index) {
       ctx.strokeStyle = "rgba(248, 241, 190, 0.88)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(pad.x, y - 40, 15 + Math.sin(windPhase * 2) * 2, 0, Math.PI * 2);
+      ctx.arc(padX, y - 40, 15 + Math.sin(windPhase * 2) * 2, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = "#f6edb8";
       ctx.font = "bold 7px Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText("WAYPOINT", pad.x, y - 61);
+      ctx.fillText("SELECTED", padX, y - 61);
       ctx.textAlign = "left";
     }
-    ctx.fillStyle = isBase ? "rgba(230, 107, 82, 0.34)" : "rgba(177, 235, 132, 0.24)";
-    ctx.fillRect(pad.x - PAD_WIDTH / 2, y - 8, PAD_WIDTH, 16);
-    ctx.strokeStyle = isBase ? "#ff9476" : "#c4f58a";
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = completed
+      ? "rgba(121, 226, 168, 0.36)"
+      : selected
+        ? "rgba(235, 218, 121, 0.4)"
+        : isBase
+          ? "rgba(230, 107, 82, 0.42)"
+          : "rgba(177, 235, 132, 0.2)";
+    ctx.fillRect(padX - landingObject.shape.width / 2, y - 8, landingObject.shape.width, 16);
+    ctx.strokeStyle = completed ? "#82e9b0" : selected ? "#f5df83" : isBase ? "#ff9476" : "#9bc58b";
+    ctx.lineWidth = selected || completed ? 3 : 1.5;
     ctx.beginPath();
-    ctx.moveTo(pad.x - PAD_WIDTH / 2, y - 5);
-    ctx.lineTo(pad.x + PAD_WIDTH / 2, y - 5);
+    ctx.moveTo(padX - landingObject.shape.width / 2, y - 5);
+    ctx.lineTo(padX + landingObject.shape.width / 2, y - 5);
     ctx.stroke();
-    ctx.fillStyle = isBase ? "#ffad89" : "#d7f6a0";
+    ctx.fillStyle = completed ? "#a5f2c5" : selected ? "#fff0a5" : isBase ? "#ffad89" : "#b4d99b";
     ctx.font = "bold 8px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(pad.name, pad.x, y + 21);
+    ctx.fillText(pad.name, padX, y + 21);
     ctx.textAlign = "left";
     if (hasSurvivors) {
-      ctx.fillStyle = "rgba(243, 207, 116, 0.16)";
+      ctx.fillStyle = selected ? "rgba(255, 215, 106, 0.27)" : "rgba(243, 207, 116, 0.12)";
       ctx.beginPath();
-      ctx.arc(pad.x, y - 18, 18 + Math.sin(windPhase * 2 + index) * 2, 0, Math.PI * 2);
+      ctx.arc(survivorX, survivorY, (selected ? survivorObject.shape.radius : survivorObject.shape.radius - 5) + Math.sin(windPhase * 2 + index) * 2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#f4d184";
+      ctx.strokeStyle = selected ? "#ffe282" : "#dcae67";
+      ctx.lineWidth = selected ? 2 : 1;
+      ctx.stroke();
+      ctx.fillStyle = selected ? "#ffe7a0" : "#edc879";
       ctx.font = "bold 9px Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText(`SOS ×${survivors[index]}`, pad.x, y - 31);
+      ctx.fillText(`SOS ×${survivorObject.remaining}`, survivorX, survivorY - 13);
       ctx.textAlign = "left";
-      const count = survivors[index];
+      const count = survivorObject.remaining;
       if (count === 1) {
-        drawPerson(pad.x, y - 15);
+        drawPerson(survivorX, survivorY + 3);
       } else {
-        drawPerson(pad.x - 8, y - 15);
-        drawPerson(pad.x + 8, y - 15);
+        drawPerson(survivorX - 8, survivorY + 3);
+        drawPerson(survivorX + 8, survivorY + 3);
       }
-    } else if (!isBase && pads.indexOf(pad) < pads.length) {
-      ctx.fillStyle = "rgba(213, 232, 191, 0.74)";
-      ctx.font = "7px Consolas, monospace";
+    } else if (!isBase) {
+      ctx.fillStyle = "#a9f0c4";
+      ctx.font = "bold 8px Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText("CLEAR", pad.x, y - 15);
+      ctx.fillText("✓ SECURE", survivorX, survivorY + 3);
       ctx.textAlign = "left";
     }
   }
@@ -433,7 +545,7 @@
     ctx.lineTo(18, 15);
     ctx.stroke();
 
-    ctx.fillStyle = "#d99b58";
+    ctx.fillStyle = helicopter.state === "completed" ? "#91dfad" : helicopter.state === "selected" ? "#efbd70" : "#c58d55";
     ctx.beginPath();
     ctx.ellipse(0, 0, 18, 10, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -551,7 +663,7 @@
     ctx.fillText(message.toUpperCase(), WIDTH / 2, 510);
     ctx.textAlign = "left";
 
-    if (state === "landed" && activePad.type === "rescue" && survivors[pads.indexOf(activePad)] > 0) {
+    if (state === "landed" && activePad.type === "rescue" && survivorObjects[pads.indexOf(activePad)].remaining > 0) {
       const progress = Math.min(1, extractionProgress / 1.15);
       ctx.fillStyle = "rgba(15, 41, 42, 0.75)";
       ctx.fillRect(helicopter.x - 24, helicopter.y - 35, 48, 4);
@@ -610,20 +722,28 @@
     startMission();
   });
 
+  resetButton.addEventListener("click", resetMission);
+
   canvas.addEventListener("pointerup", (event) => {
     const point = canvasPoint(event);
-    const index = pads.findIndex((pad) =>
-      Math.abs(point.x - pad.x) <= PAD_WIDTH / 2 &&
-      Math.abs(point.y - groundAt(pad.x)) <= 48
-    );
+    const survivorIndex = survivorObjects.findIndex((object) => containsPoint(object, point));
+    const index = survivorIndex >= 0
+      ? survivorIndex
+      : landingObjects.findIndex((object) => containsPoint(object, point));
     if (index < 0) return;
-    waypointIndex = index;
+    setWaypoint(index);
     const pad = pads[index];
-    message = `WAYPOINT SET · ${pad.name}`;
+    message = survivorObjects[index].state === "completed"
+      ? `${pad.name} · SITE COMPLETE`
+      : `WAYPOINT SET · ${pad.name}`;
   });
 
   window.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
+    if (key === "r") {
+      resetMission();
+      return;
+    }
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
       event.preventDefault();
     }
