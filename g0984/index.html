@@ -23,7 +23,10 @@
             <p class="kicker" id="level-kicker">LEVEL 1 · UNTIMED RESCUE TRAINING</p>
             <h1>Reach them. <em>Bring them home.</em></h1>
           </div>
-          <div class="status-tag"><span class="status-dot"></span><span id="mission-status">AWAITING PILOT</span></div>
+          <div class="status-tag">
+            <span class="status-dot"></span><span id="mission-status">AWAITING PILOT</span>
+            <button class="sound-toggle" id="sound-toggle" type="button" aria-label="Toggle game sound" aria-pressed="true">SOUND ON</button>
+          </div>
         </div>
 
         <div class="screen" aria-label="Rescue flight game">
@@ -42,6 +45,7 @@
             <button class="pointer-button pointer-extract" type="button" data-action="extract" aria-label="Hold to extract survivors" aria-pressed="false">Hold E · Extract</button>
           </div>
         </div>
+        <p class="cue-readout" id="cue-readout" aria-live="polite">VISUAL CUES ON · AUDIO STARTS AFTER INPUT</p>
 
         <div class="mission-footer">
           <div class="briefing">

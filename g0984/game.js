@@ -6,6 +6,8 @@
   const startButton = document.getElementById("start-button");
   const resetButton = document.getElementById("reset-button");
   const nextButton = document.getElementById("next-button");
+  const soundToggle = document.getElementById("sound-toggle");
+  const cueReadout = document.getElementById("cue-readout");
   const missionStatus = document.getElementById("mission-status");
   const levelKicker = document.getElementById("level-kicker");
   const briefingTitle = document.getElementById("briefing-title");
@@ -169,6 +171,142 @@
   let windPhase = 0;
   let particles = [];
   let levelClock = 0;
+  let audioContext = null;
+  let audioReady = false;
+  let audioMuted = false;
+  let audioUnavailable = false;
+  let audioResumePending = false;
+  let activeAudioNodes = new Set();
+  let pendingAudioCues = [];
+  let lastCueLabel = "READY";
+  let lastCueDetail = "Audio starts after input";
+  let lastChallengePhase = null;
+
+  function updateCueReadout() {
+    const soundState = audioMuted
+      ? "MUTED"
+      : audioUnavailable
+        ? "AUDIO UNAVAILABLE"
+        : audioReady
+          ? "SOUND + VISUAL"
+          : "VISUAL";
+    cueReadout.textContent = `${soundState} · ${lastCueLabel} · ${lastCueDetail}`;
+  }
+
+  function announceCue(label, detail) {
+    lastCueLabel = label;
+    lastCueDetail = detail;
+    updateCueReadout();
+  }
+
+  function refreshSoundToggle() {
+    soundToggle.textContent = audioMuted ? "SOUND MUTED" : "SOUND ON";
+    soundToggle.setAttribute("aria-pressed", String(!audioMuted));
+  }
+
+  function unlockAudioFromInput() {
+    if (audioMuted || audioUnavailable || audioReady || audioResumePending) return;
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      audioUnavailable = true;
+      announceCue("AUDIO UNAVAILABLE", "Visual cues remain active");
+      return;
+    }
+
+    if (!audioContext) {
+      try {
+        audioContext = new AudioContextConstructor();
+      } catch (error) {
+        audioUnavailable = true;
+        announceCue("AUDIO START FAILED", "Visual cues remain active");
+        return;
+      }
+    }
+
+    if (audioContext.state === "running") {
+      audioReady = true;
+      updateCueReadout();
+      return;
+    }
+
+    audioResumePending = true;
+    let resumeResult;
+    try {
+      resumeResult = audioContext.resume();
+    } catch (error) {
+      audioResumePending = false;
+      announceCue("AUDIO BLOCKED", "Visual cues remain active");
+      return;
+    }
+    Promise.resolve(resumeResult).then(() => {
+      audioResumePending = false;
+      audioReady = audioContext.state === "running";
+      if (audioReady) {
+        pendingAudioCues.splice(0).forEach(playTonePattern);
+      } else {
+        pendingAudioCues = [];
+        announceCue("AUDIO BLOCKED", "Visual cues remain active");
+      }
+      updateCueReadout();
+    }).catch(() => {
+      audioResumePending = false;
+      pendingAudioCues = [];
+      announceCue("AUDIO BLOCKED", "Visual cues remain active");
+    });
+  }
+
+  function playTonePattern(kind) {
+    if (!audioReady || audioMuted || !audioContext) return;
+    const patterns = {
+      valid: { notes: [523, 784], interval: 0.105, duration: 0.09, type: "triangle", volume: 0.035 },
+      warning: { notes: [392, 294], interval: 0.14, duration: 0.13, type: "sawtooth", volume: 0.022 },
+      complete: { notes: [523, 659, 784], interval: 0.13, duration: 0.16, type: "sine", volume: 0.04 }
+    };
+    const pattern = patterns[kind];
+    if (!pattern) return;
+    pattern.notes.forEach((frequency, index) => {
+      const startAt = audioContext.currentTime + index * pattern.interval;
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = pattern.type;
+      oscillator.frequency.setValueAtTime(frequency, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(pattern.volume, startAt + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + pattern.duration);
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.onended = () => {
+        activeAudioNodes.delete(oscillator);
+        oscillator.disconnect();
+        gain.disconnect();
+      };
+      activeAudioNodes.add(oscillator);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + pattern.duration + 0.02);
+    });
+  }
+
+  function playCue(kind, label, detail) {
+    announceCue(label, detail);
+    if (audioMuted || !audioReady) {
+      if (!audioMuted && audioResumePending) pendingAudioCues.push(kind);
+      return;
+    }
+    playTonePattern(kind);
+  }
+
+  function toggleSound() {
+    audioMuted = !audioMuted;
+    refreshSoundToggle();
+    if (audioMuted) {
+      pendingAudioCues = [];
+      activeAudioNodes.forEach((oscillator) => oscillator.stop());
+      announceCue("SOUND MUTED", "Visual cues remain active");
+      return;
+    }
+    announceCue("SOUND ON", "Valid actions, warnings, and completion have distinct tones");
+    unlockAudioFromInput();
+  }
 
   function setAction(action, source, pressed) {
     let sources = actionSources.get(action);
@@ -314,6 +452,7 @@
     const padIndex = pads.indexOf(pad);
     triggerFeedback("invalid", padIndex >= 0 ? landingObjects[padIndex] : helicopter);
     message = `PICKUP BLOCKED · ${reason}`;
+    playCue("warning", "TOUCHDOWN BLOCKED", reason);
     missionStatus.textContent = "PICKUP BLOCKED";
     briefingTitle.textContent = "Try another approach";
     briefingCopy.textContent = `Touch down inside a marked pad under ${MAX_LANDING_HORIZONTAL_SPEED} horizontal and ${MAX_LANDING_VERTICAL_SPEED} vertical px/s.`;
@@ -328,6 +467,11 @@
     briefingTitle.textContent = result.title;
     briefingCopy.textContent = result.detail;
     message = result.message;
+    if (result.outcome === "win") {
+      playCue("complete", "MISSION COMPLETE", "All survivors are home");
+    } else {
+      playCue("warning", result.status, result.message);
+    }
     startButton.textContent = result.outcome === "win" ? "Fly again" : "Try again";
     resetButton.textContent = "Retry mission";
     nextButton.hidden = result.outcome !== "win" || currentLevelNumber !== 1;
@@ -359,6 +503,11 @@
       ? `Untimed objective: extract all ${totalSurvivors()} survivors, then land safely at the red base. R or Reset mission starts fresh.`
       : currentLevel.briefing;
     startButton.textContent = "Restart mission";
+    announceCue("RESCUE STARTED", "Fly slowly and extract survivors");
+    if (currentLevel.constraints) {
+      lastChallengePhase = "warning";
+      playCue("warning", "GUST WARNING", "Crosswind approaching in 2.5 seconds");
+    }
   }
 
   function restoreInteractiveObjects() {
@@ -400,6 +549,8 @@
     extractionProgress = 0;
     missionResult = null;
     feedback = null;
+    pendingAudioCues = [];
+    lastChallengePhase = null;
     activePad = pads[0];
     waypointIndex = 1;
     firstHintActive = false;
@@ -411,6 +562,7 @@
     startButton.textContent = "Start rescue";
     resetButton.textContent = "Reset mission";
     nextButton.hidden = true;
+    announceCue("MISSION RESET", "Ready for a new rescue");
   }
 
   function spriteBounds(object) {
@@ -493,7 +645,11 @@
     extractionProgress = 0;
     const padIndex = pads.indexOf(pad);
     const survivorObject = padIndex >= 0 ? survivorObjects[padIndex] : null;
-    if (safeTouchdown && padIndex >= 0) triggerFeedback("success", landingObjects[padIndex]);
+    if (safeTouchdown && padIndex >= 0) {
+      triggerFeedback("success", landingObjects[padIndex]);
+      const finalLanding = pad.type === "base" && finalVictoryCheck(pad, true).passed;
+      if (!finalLanding) playCue("valid", "SAFE LANDING", `${pad.name} touchdown accepted`);
+    }
     if (padIndex >= 0) {
       landingObjects[padIndex].state = survivorObject.remaining > 0 ? "selected" : "completed";
       if (survivorObject.remaining > 0) survivorObject.state = "selected";
@@ -555,6 +711,7 @@
       survivorObject.remaining -= 1;
       rescued += 1;
       triggerFeedback("success", survivorObject);
+      playCue("valid", "SURVIVOR SECURED", `${rescued} of ${totalSurvivors()} aboard`);
       createBurst(helicopter.x, helicopter.y - 20, "#b8f1c8", 14);
       if (survivorObject.remaining === 0) {
         survivorObject.state = "completed";
@@ -581,6 +738,13 @@
       if (currentLevel.constraints && missionElapsed >= currentLevel.constraints.countdownSeconds - 1e-6) {
         timeExpired();
         return;
+      }
+      const challenge = challengeState();
+      if (challenge && challenge.phase !== lastChallengePhase) {
+        lastChallengePhase = challenge.phase;
+        if (challenge.phase === "warning") {
+          playCue("warning", "GUST WARNING", "Crosswind approaching");
+        }
       }
     }
     if (state !== "flying" && state !== "landed") return;
@@ -1153,6 +1317,7 @@
   }
 
   startButton.addEventListener("click", () => {
+    unlockAudioFromInput();
     if (state !== "briefing") {
       resetMission();
       startMission();
@@ -1161,8 +1326,13 @@
     startMission();
   });
 
-  resetButton.addEventListener("click", resetMission);
+  resetButton.addEventListener("click", () => {
+    unlockAudioFromInput();
+    resetMission();
+  });
+  soundToggle.addEventListener("click", toggleSound);
   nextButton.addEventListener("click", () => {
+    unlockAudioFromInput();
     if (currentLevelNumber !== 1 || state !== "complete") return;
     setLevelConfiguration(2);
     startMission();
@@ -1172,6 +1342,7 @@
     const action = button.dataset.action;
     const sourceFor = (event) => `pointer:${event.pointerId}`;
     button.addEventListener("pointerdown", (event) => {
+      unlockAudioFromInput();
       event.preventDefault();
       if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
       setAction(action, sourceFor(event), true);
@@ -1183,6 +1354,7 @@
   });
 
   canvas.addEventListener("pointerup", (event) => {
+    unlockAudioFromInput();
     const point = canvasPoint(event);
     const survivorIndex = survivorObjects.findIndex((object) => containsPoint(object, point));
     const index = survivorIndex >= 0
@@ -1197,6 +1369,7 @@
   });
 
   window.addEventListener("keydown", (event) => {
+    unlockAudioFromInput();
     const key = event.key.toLowerCase();
     if (key === "r") {
       resetMission();
@@ -1218,6 +1391,7 @@
 
   window.addEventListener("blur", clearHeldInputs);
 
+  updateCueReadout();
   draw();
   window.requestAnimationFrame(frame);
 })();

@@ -167,6 +167,28 @@ h1 em {
   height: 6px;
 }
 
+.sound-toggle {
+  border: 1px solid rgba(146, 183, 166, 0.24);
+  border-radius: 12px;
+  padding: 5px 7px;
+  background: rgba(20, 45, 50, 0.76);
+  color: #b7c9bd;
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.sound-toggle:hover,
+.sound-toggle[aria-pressed="false"] {
+  border-color: rgba(231, 197, 121, 0.4);
+  color: #eed694;
+}
+
+.sound-toggle:focus-visible {
+  outline: 2px solid #b1e6bf;
+  outline-offset: 2px;
+}
+
 .screen {
   overflow: hidden;
   border: 1px solid rgba(163, 199, 183, 0.22);
@@ -249,6 +271,19 @@ canvas {
   color: #eed694;
   font-size: 9px;
   font-weight: 600;
+}
+
+.cue-readout {
+  min-height: 25px;
+  margin: 0;
+  border: 1px solid rgba(151, 190, 169, 0.12);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  padding: 7px 11px;
+  background: rgba(15, 39, 43, 0.5);
+  color: #a9c8b3;
+  font: 8px Consolas, "Courier New", monospace;
+  letter-spacing: 0.07em;
 }
 
 .mission-footer {
